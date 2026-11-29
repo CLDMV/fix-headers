@@ -17,9 +17,9 @@
  * @fileoverview CommonJS entry point: the generic CLDMV drop-in shim
  * (CLDMV/.github docs/conventions/package-layout.md).
  *
- * It returns what `import` gives: the single distinct exported value when there is one
- * (here `fixHeaders`, which is also the default export), so `require("@cldmv/fix-headers")`
- * is the function itself; otherwise the module object. scripts/build.mjs copies it
+ * It returns what `import` gives, in the usual CommonJS shape: when every export is one value
+ * (here `fixHeaders`, which is also the default export), `require("@cldmv/fix-headers")` is
+ * that function, carrying `.default` and `.fixHeaders`; otherwise the module object. scripts/build.mjs copies it
  * verbatim into dist/, where `./index.mjs` resolves to the built entry.
  * @module fix-headers/cjs-entry
  */

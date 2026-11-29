@@ -14,6 +14,7 @@
  */
 
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { join, relative, sep } from "node:path";
 import { readdir, readFile } from "node:fs/promises";
@@ -29,6 +30,9 @@ import { readFileDates, findProjectRoot, pathExists, readTextIfExists, walkFiles
 import { detectGitAuthor, getGitCreationDate, getGitLastModifiedDate, runGit } from "../src/utils/git.mjs";
 
 import { cleanupWorkspace, createIsolatedWorkspace, createWorkspace, writeWorkspaceFile } from "./helpers/workspace.mjs";
+
+// sha256 of src/index.cjs without its file header; see the dist/index.cjs check below.
+const CJS_SHIM_SHA256 = "e5571284e63fc1ea7f3766688471d82a2c626d80eeeea899c189446a41effc32";
 
 const execFileAsync = promisify(execFile);
 
@@ -144,6 +148,11 @@ describe("module integration and coverage", () => {
 		const cjsSource = await readFile(join(outRoot, "dist", "index.cjs"), "utf8");
 		expect(cjsSource).toBe(await readFile(new URL("../src/index.cjs", import.meta.url), "utf8"));
 		expect(cjsSource).toContain('require("./index.mjs")');
+		// The shim itself, with the fix-headers file header stripped (its dates change on every
+		// restamp), must be exactly the reviewed version. Update this hash only together with a
+		// deliberate shim change.
+		const shimBody = cjsSource.replace(/^\/\*\*[\s\S]*?@Project:[\s\S]*?\*\/\s*/, "");
+		expect(createHash("sha256").update(shimBody).digest("hex")).toBe(CJS_SHIM_SHA256);
 
 		// `require()` must return the function itself (historical CJS shape), and an ESM
 		// `import()` of the CJS build sees a function as its default export. (Not asserted
