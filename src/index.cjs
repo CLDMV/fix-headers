@@ -17,9 +17,9 @@
  * @fileoverview CommonJS entry point: the generic CLDMV drop-in shim
  * (CLDMV/.github docs/conventions/package-layout.md).
  *
- * It returns what `import` gives: the single distinct exported value when there is one
- * (here `fixHeaders`, which is also the default export), so `require("@cldmv/fix-headers")`
- * is the function itself; otherwise the module object. scripts/build.mjs copies it
+ * It returns what `import` gives, in the usual CommonJS shape: when every export is one value
+ * (here `fixHeaders`, which is also the default export), `require("@cldmv/fix-headers")` is
+ * that function, carrying `.default` and `.fixHeaders`; otherwise the module object. scripts/build.mjs copies it
  * verbatim into dist/, where `./index.mjs` resolves to the built entry.
  * @module fix-headers/cjs-entry
  */
@@ -33,12 +33,21 @@ if (!process.features?.require_module) {
 	throw error;
 }
 
-// Same exports as `import`. One distinct exported value (aliases of it count once) comes back as that value,
-// so require(x)(...) works; anything else comes back as the module object ({ default, ...named }).
+// Same exports as `import`, in the usual CommonJS shape. When every export is one function or object
+// (a default plus a named alias, or a single named export), require(x) is that value, so require(x)(...)
+// works, and it carries .default and every exported name. Anything else is the module object
+// ({ default, ...named }).
 const esm = require("./index.mjs");
-const values = new Set(
-	Object.keys(esm)
-		.filter((key) => key !== "__esModule")
-		.map((key) => esm[key])
-);
-module.exports = values.size === 1 ? values.values().next().value : esm;
+const keys = Object.keys(esm).filter((key) => key !== "__esModule");
+const values = new Set(keys.map((key) => esm[key]));
+let entry = esm;
+if (values.size === 1) {
+	const value = esm[keys[0]];
+	if (value !== null && (typeof value === "function" || typeof value === "object")) {
+		for (const key of new Set(["default", ...keys])) {
+			if (!(key in value)) value[key] = value;
+		}
+		entry = value;
+	}
+}
+module.exports = entry;

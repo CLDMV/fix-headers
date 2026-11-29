@@ -34,6 +34,10 @@ test("require() returns the same fixHeaders function as import's default", async
 	assert.equal(required, esm.default);
 	assert.equal(required, esm.fixHeaders);
 	assert.equal(typeof required, "function");
+	assert.equal(required.default, required);
+	assert.equal(required.fixHeaders, required);
+	const { fixHeaders } = required;
+	assert.equal(fixHeaders, esm.fixHeaders);
 });
 
 test("require() fails with a clear message where Node.js has no require(esm)", () => {
@@ -56,6 +60,8 @@ test("src/index.cjs loads from source and returns the ESM entry's default export
 
 	assert.equal(required, esm.default);
 	assert.equal(required, esm.fixHeaders);
+	assert.equal(required.default, required);
+	assert.equal(required.fixHeaders, required);
 });
 
 test("the fix-headers-dev condition routes require() and import() of the package to src/", async () => {
