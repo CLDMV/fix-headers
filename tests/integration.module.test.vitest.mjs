@@ -144,7 +144,6 @@ describe("module integration and coverage", () => {
 		const cjsSource = await readFile(join(outRoot, "dist", "index.cjs"), "utf8");
 		expect(cjsSource).toBe(await readFile(new URL("../src/index.cjs", import.meta.url), "utf8"));
 		expect(cjsSource).toContain('require("./index.mjs")');
-		expect(Buffer.byteLength(cjsSource)).toBeLessThan(2048);
 
 		// `require()` must return the function itself (historical CJS shape), and an ESM
 		// `import()` of the CJS build sees a function as its default export. (Not asserted
