@@ -14,17 +14,17 @@ Headers stay correct without hand-editing: `@Date` follows the file's real creat
 
 ## ✨ What's New
 
-### Latest: v2.6.2 (November 2026)
+### Latest: v2.6.3 (December 2026)
 
-- **`require()` keeps `.default` and the ESM names** — `require("@cldmv/fix-headers")` is still the `fixHeaders` function, and it now also carries `.default` and `.fixHeaders`, so `require(x).default` and `const { fixHeaders } = require(x)` work ([#222](https://github.com/CLDMV/fix-headers/pull/222)). Options and header output are unchanged; the rest is a dev-tool bump ([#224](https://github.com/CLDMV/fix-headers/pull/224)).
-- [View full v2.6.2 Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.6.2.md)
+- **Dev-tooling bump only** — the repository moves to `@cldmv/configs` 1.6.0 ([#227](https://github.com/CLDMV/fix-headers/pull/227)). Options and header output are unchanged.
+- [View full v2.6.3 Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.6.3.md)
 
 ### Recent Releases
 
+- **v2.6.2** (November 2026) — `require()` keeps `.default` and the ESM names: `require(x).default` and `const { fixHeaders } = require(x)` work ([Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.6.2.md))
 - **v2.6.1** (November 2026) — dev tooling only: `@cldmv/vitest-runner` 1.11.3, `@cldmv/configs` 1.5.0 and the v4.47.0 `dependabot.yml` groups ([Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.6.1.md))
 - **v2.6.0** (November 2026) — headerless `tsc` declarations take their source's header dates and author (new `tsconfig` option), the generic CommonJS shim, and `types/` generated at build time ([Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.6.0.md))
 - **v2.5.1** (November 2026) — `dist/` is built one file per module instead of a bundle, and the CLI (`dist/cli.mjs`) imports the library; `bin/` is no longer published ([Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.5.1.md))
-- **v2.5.0** (November 2026) — generated declarations carrying `tsc`'s copy of their source's header are restamped for where they ship; `rewriteDeclarationCopies: false` opts out ([Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.5.0.md))
 
 📚 For complete release notes, see the [docs/changelog/](https://github.com/CLDMV/fix-headers/tree/master/docs/changelog/) folder.
 
