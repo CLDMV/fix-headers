@@ -1,6 +1,6 @@
 {
 	"version": 1,
-	"commit": "0d2b60758776419b239e18343d723d6bbc8e44bf",
+	"commit": "e9b4dbfe404037eab9e05073f6d6c8f9334aa4bd",
 	"files": {
 		"src/cli.mjs": {
 			"toCamelCase": [
