@@ -13,7 +13,7 @@
  *
  */
 
-import { extname } from "node:path";
+import { basename, extname } from "node:path";
 import { detector as cDetector } from "./c.mjs";
 import { detector as cssDetector } from "./css.mjs";
 import { detector as goDetector } from "./go.mjs";
@@ -177,15 +177,25 @@ export function getAllowedExtensions(options = {}) {
 }
 
 /**
+ * Package-manager lockfiles. They are generated and rewritten by the package manager on the next
+ * install, which drops any comment added to them, so a header only adds churn. Matched by basename
+ * at any depth, case-insensitively.
+ */
+const LOCKFILE_NAMES = new Set(["pnpm-lock.yaml", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "bun.lock", "bun.lockb"]);
+
+/**
  * Says why a file cannot be given a header, or returns null when it can. A file gets a header
  * only when an enabled detector handles its extension and supplies a comment syntax; anything
  * else (strict `.json`, `.txt`, extensionless files, a disabled detector's extensions, Markdown
- * that is not forced) is skipped rather than given a comment its format cannot carry.
+ * that is not forced, a package-manager lockfile) is skipped rather than given a comment its format cannot carry.
  * @param {string} filePath - File path.
  * @param {{ enabledDetectors?: string[], disabledDetectors?: string[], forcedDetectors?: string[] }} [options={}] - Runtime options.
  * @returns {string | null} Skip reason, or null when the file can carry a header.
  */
 export function getHeaderSkipReason(filePath, options = {}) {
+	if (LOCKFILE_NAMES.has(basename(filePath).toLowerCase())) {
+		return `${basename(filePath)} is a generated package-manager lockfile`;
+	}
 	const extension = extname(filePath).toLowerCase();
 	const handled = getEnabledDetectors(options).some(
 		(detector) => detector.extensions.includes(extension) && detector.resolveCommentSyntax(filePath) !== null
