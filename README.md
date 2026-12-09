@@ -14,17 +14,17 @@ Headers stay correct without hand-editing: `@Date` follows the file's real creat
 
 ## ✨ What's New
 
-### Latest: v2.6.3 (December 2026)
+### Latest: v2.6.4 (December 2026)
 
-- **Dev-tooling bump only** — the repository moves to `@cldmv/configs` 1.6.0 ([#227](https://github.com/CLDMV/fix-headers/pull/227)). Options and header output are unchanged.
-- [View full v2.6.3 Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.6.3.md)
+- **Lockfiles are skipped by default** — `pnpm-lock.yaml`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `bun.lock` and `bun.lockb` no longer get a header in a repo-wide run, at any depth and even when named with `--input` ([#233](https://github.com/CLDMV/fix-headers/pull/233)).
+- [View full v2.6.4 Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.6.4.md)
 
 ### Recent Releases
 
+- **v2.6.3** (December 2026) — dev tooling only: `@cldmv/configs` 1.6.0 ([Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.6.3.md))
 - **v2.6.2** (November 2026) — `require()` keeps `.default` and the ESM names: `require(x).default` and `const { fixHeaders } = require(x)` work ([Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.6.2.md))
 - **v2.6.1** (November 2026) — dev tooling only: `@cldmv/vitest-runner` 1.11.3, `@cldmv/configs` 1.5.0 and the v4.47.0 `dependabot.yml` groups ([Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.6.1.md))
 - **v2.6.0** (November 2026) — headerless `tsc` declarations take their source's header dates and author (new `tsconfig` option), the generic CommonJS shim, and `types/` generated at build time ([Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.6.0.md))
-- **v2.5.1** (November 2026) — `dist/` is built one file per module instead of a bundle, and the CLI (`dist/cli.mjs`) imports the library; `bin/` is no longer published ([Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.5.1.md))
 
 📚 For complete release notes, see the [docs/changelog/](https://github.com/CLDMV/fix-headers/tree/master/docs/changelog/) folder.
 
@@ -579,6 +579,7 @@ Each file type is handled by a detector, which decides the header's comment synt
 Every other file is skipped and left byte-for-byte unchanged, including when you name it with `--input` or add its extension with `includeExtensions`:
 
 - **Strict JSON (`.json`)** has no comment syntax, so it never gets a header. A comment would make `package.json` and every other JSON file invalid.
+- **Package-manager lockfiles** (`pnpm-lock.yaml`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `bun.lock`, `bun.lockb`, matched by file name at any depth) are generated, and the package manager rewrites them and drops any comment on the next install, so they never get a header. Nothing has to be added to `excludeFiles` for them, and they stay skipped when named with `--input`.
 - **Files with no extension, or an extension no enabled detector handles** (`.txt`, `.toml`, a disabled detector's extensions, …) are skipped instead of being given a guessed comment.
 - **A PHP file that does not open with `<?php`** (a template starting with HTML) is skipped: a comment at the top would be output as text. A file where only a fix-headers header (and blank lines) comes before `<?php` is not skipped: an earlier version wrote that header there, and it is moved back below `<?php` (see [What stays above the header](#what-stays-above-the-header)).
 - **Third-party C and C++** is skipped: a `c` file whose prologue (the comments, blank lines and preprocessor directives before its first line of code) holds a comment with license or copyright wording (`Copyright`, `License`, `SPDX-License-Identifier`, `public domain`) that is not a fix-headers header is left untouched, so a vendored library such as the SQLite amalgamation (`sqlite3.c`, `sqlite3.h`) keeps its own notice. A file whose first comment is already a fix-headers header is never skipped this way. To keep a whole folder of vendored code out of the run regardless of its comments, use `excludeFolders` / `--exclude-folder`.
