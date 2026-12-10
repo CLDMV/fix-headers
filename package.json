@@ -97,19 +97,19 @@
 		"@cldmv/eslint-plugin-jsonv": "^2.0.0",
 		"@cldmv/jsonv": "^1.2.4",
 		"@cldmv/prettier-plugin-jsonv": "^1.2.4",
-		"@cldmv/vitest-runner": "^1.11.4",
+		"@cldmv/vitest-runner": "^2.0.0",
 		"@eslint/css": "^2.0.0",
 		"@eslint/js": "^10.0.1",
 		"@eslint/json": "^2.1.0",
 		"@eslint/markdown": "^8.0.3",
 		"@types/node": "^26.1.1",
-		"@vitest/coverage-v8": "^5.0.0",
+		"@vitest/coverage-v8": "^5.1.2",
 		"esbuild": "^0.28.2",
 		"eslint": "^10.11.0",
 		"globals": "^17.14.0",
 		"prettier": "^3.9.9",
 		"typescript": "^6.0.3",
-		"vitest": "^5.0.0"
+		"vitest": "^5.1.2"
 	},
 	"dependencies": {
 		"ignore": "^7.0.14"
