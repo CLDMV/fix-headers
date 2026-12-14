@@ -16,7 +16,7 @@ Headers stay correct without hand-editing: `@Date` follows the file's real creat
 
 ### Latest: v2.6.5 (December 2026)
 
-- **Dev tooling only** — tests run on `@cldmv/vitest-runner` 2.1.0 with vitest 5.1.2, dev configs move to `@cldmv/configs` 1.7.1, and the manifest-drivers test no longer needs a git checkout around it ([#241](https://github.com/CLDMV/fix-headers/pull/241)). No runtime code changed.
+- **Dev tooling only** — tests run on `@cldmv/vitest-runner` 2.2.0 with vitest 5.1.2, dev configs move to `@cldmv/configs` 1.7.1, and the manifest-drivers test no longer needs a git checkout around it ([#241](https://github.com/CLDMV/fix-headers/pull/241)). No runtime code changed.
 - [View full v2.6.5 Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.6.5.md)
 
 ### Recent Releases
