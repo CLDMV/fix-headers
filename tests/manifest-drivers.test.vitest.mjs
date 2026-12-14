@@ -217,7 +217,10 @@ describe("folder claims and project resolution", () => {
 			expect((await resolveManifestProject(start, { scanRoot: join(workspace, "elsewhere") }))?.fields).toEqual({});
 			expect((await resolveManifestProject(start, { scanRoot: join(workspace, "a", "b") }))?.fields).toEqual({});
 			// Custom drivers replace the registry: with none, the walk ends at the enclosing repository.
+			// The workspace gets its own .git, so this doesn't depend on the suite running inside a git checkout.
+			await mkdir(join(workspace, ".git"));
 			expect(await resolveManifestProject(start, { drivers: [], scanRoot: workspace })).toMatchObject({
+				root: workspace,
 				marker: ".git",
 				drivers: [],
 				fields: {}
