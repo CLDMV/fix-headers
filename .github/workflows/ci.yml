@@ -221,7 +221,7 @@ jobs:
         # head branch already ran CI and posted status to the SHA.
         needs: status-owner
         if: needs.status-owner.outputs.owns == 'true'
-        uses: CLDMV/.github/.github/workflows/workflow-ci.yml@v4
+        uses: CLDMV/.github/.github/workflows/workflow-ci.yml@test/shard-proof
         with:
             package_name: "@cldmv/fix-headers" # Required: replace with your NPM package name
             # Globs that should NOT trigger the heavy CI matrix. When every changed
@@ -248,7 +248,13 @@ jobs:
             # per-version regression. workflow_dispatch can still opt out (set false).
             lts_only_matrix: ${{ github.event.inputs.lts_only_matrix != 'false' }}
             package_manager: ${{ github.event.inputs.package_manager || 'npm' }}
-            test_command: "npm test" # Use defaults: NODE_ENV=development, NODE_OPTIONS=--conditions=development
+            # Shard proof (CLDMV/.github#711, #697): a push runs sharded, a
+            # dispatch on the same commit runs unsharded. Both call the runner
+            # directly so the shard flags reach it.
+            test_command: "node tests/run-vitest.mjs"
+            test_shards: ${{ github.event_name == 'push' && 2 || 1 }}
+            coverage_shards: ${{ github.event_name == 'push' && 3 || 1 }}
+            shard_merge_command: "npx --no -- vitest-runner merge {blobs_dir} --config .configs/vitest.config.mjs"
             # test_command: "NODE_OPTIONS='--conditions=slothlet-dev' npm test"  # Override NODE_OPTIONS only
             # test_command: "NODE_ENV=test npm test"  # Override NODE_ENV only
             # test_command: "NODE_ENV=test NODE_OPTIONS='--conditions=slothlet-dev' npm test"  # Override both
@@ -279,7 +285,7 @@ jobs:
             # build:ci (lint + format:check + types:build + the per-file build into dist/)
             # leaves src/ in place, so coverage still measures src/** after the build runs.
             coverage_build_command: "npm run build:ci"
-            coverage_command: ${{ github.event.inputs.coverage_command || 'npm run ci:coverage' }}
+            coverage_command: "node tests/run-vitest.mjs --coverage-quiet"
             coverage_summary_path: ${{ github.event.inputs.coverage_summary_path || 'coverage/coverage-summary.json' }}
             badges_branch: ${{ github.event.inputs.badges_branch || 'badges' }}
             badge_filename: ${{ github.event.inputs.badge_filename || 'coverage.json' }}
