@@ -92,6 +92,36 @@ describe("a header with no closing */ (#249)", () => {
 		}
 	});
 
+	it("keeps the text an unclosed header holds, below the closed header", () => {
+		const content = "/**\n * @Project: x\n * Hello world\n *\n\n/* c */\ncode();\n";
+		const { nextContent } = replaceOrInsertHeader(content, NEXT, "/r/a.mjs");
+		expect(nextContent).toContain("Hello world");
+		expect(nextContent).toContain("/* c */\ncode();");
+		expect(nextContent).not.toMatch(/\/\*\*\r?\n\/\*/);
+		expect(nextContent.match(/\*\//g).length).toBe(nextContent.match(/\/\*/g).length);
+	});
+
+	it("keeps column-0 * lines in CSS as code", () => {
+		const css = "/*\n *\t@Project: x\n\n* { margin: 0 }\n/* c */\na{color:red}\n";
+		const { nextContent } = replaceOrInsertHeader(css, "/*\n *\t@Project: y\n */", "/r/a.css");
+		expect(nextContent).toBe("/*\n *\t@Project: y\n */\n\n\n* { margin: 0 }\n/* c */\na{color:red}\n");
+	});
+
+	it("keeps code with a /* or */ inside it, and never writes a second opener", () => {
+		const bodies = ["f(); /* c */\ng();\n", "const s = '*/';\nh();\n", "// see */ here\nh();\n", "x = 1; /* a\n b */\ny();\n"];
+		for (const body of bodies) {
+			const content = `${UNCLOSED}\n${body}`;
+			const { nextContent } = replaceOrInsertHeader(content, NEXT, "/r/a.mjs");
+			expect(nextContent).toBe(`${NEXT}\n\n\n${body}`);
+			expect(replaceOrInsertHeader(nextContent, NEXT, "/r/a.mjs").changed).toBe(false);
+		}
+	});
+
+	it("still reads a closed header holding unstarred text as closed", () => {
+		const content = "/**\n *\t@Project: x\nsome prose\n */\ncode();\n";
+		expect(findProjectHeader(content, "/r/a.mjs")).toEqual({ start: 0, end: content.indexOf("code();") });
+	});
+
 	it("works for CSS and PHP block headers", () => {
 		const css = replaceOrInsertHeader(
 			"/*\n *\t@Project: x\n *\n\n/* c */\na{color:red}\n",

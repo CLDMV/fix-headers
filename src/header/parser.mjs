@@ -94,28 +94,7 @@ function matchHeaderSegment(content, syntax) {
 	// everything in between is deleted on replace. Trim the styled space off so we stop
 	// at the header's own terminator.
 	const blockEnd = escapeRegex((syntax.blockEnd || " */").trim());
-	const closed = content.match(new RegExp(`^/\\*[\\s\\S]*?${blockEnd}(?:\\r?\\n)*`));
-	// A comment whose first `*/` lies past another `/*` at the start of a line never closed: that
-	// `*/` belongs to the next comment, and block comments do not nest, so the `/*` is not header text.
-	// The unclosed comment ends at its last line that reads as a line of a block comment (blank, or
-	// starting with `*`) before that opener or before the first line of anything else, so the next
-	// comment keeps its one opener and code between the two is never taken for header.
-	const opener = /\r?\n[ \t]*\/\*/.exec(content);
-	if (opener !== null && (closed === null || opener.index < closed[0].replace(/(?:\r?\n)+$/, "").length)) {
-		const lineStart = opener.index + opener[0].indexOf("\n") + 1;
-		const lines = content.slice(0, lineStart).split("\n");
-		// The text after the last line break is empty: the opener's own line is not part of the comment.
-		lines.pop();
-		let end = lines[0].length + 1;
-		for (const line of lines.slice(1)) {
-			if (!/^[ \t]*(?:\*.*)?\r?$/.test(line)) {
-				break;
-			}
-			end += line.length + 1;
-		}
-		return [content.slice(0, end)];
-	}
-	return closed;
+	return content.match(new RegExp(`^/\\*[\\s\\S]*?${blockEnd}(?:\\r?\\n)*`));
 }
 
 /**
@@ -459,6 +438,99 @@ export function restoreTopLines(content, filePath = "", syntaxOptions = {}) {
 }
 
 /**
+ * Whether a line reads as a line of a block comment: blank, or starting with `*` after an indent
+ * (or a closer on a line of its own, at any indent).
+ * @param {string} line - One line of text.
+ * @returns {boolean} Whether it reads as a comment line.
+ */
+function isCommentStyleLine(line) {
+	return /^[ \t]*\r?$/.test(line) || /^[ \t]+\*/.test(line) || /^\*+\/[ \t]*\r?$/.test(line);
+}
+
+/**
+ * Finds a file header that never closed. A block comment whose first `*` followed by `/` comes
+ * after a line that is not a comment line (code, or another comment opening at the start of a
+ * line) did not close: that closer belongs to something after it, and block comments do not
+ * nest. The unclosed header is the comment's lines up to that one, when they hold a `@Project:`
+ * or `@Filename:` field. A comment that holds text lines but closes on a closer line of its own
+ * is a closed header. A comment with no closer at all and no later comment opener is left alone.
+ * @param {string} content - File content.
+ * @param {string} filePath - File path used for syntax selection.
+ * @param {object} syntaxOptions - Syntax resolution options.
+ * @returns {{start: number, cut: number, end: number, eol: string} | null} Where the header starts, where its closer
+ * belongs (after its last non-blank line), where its trailing blank lines end, and its line ending.
+ */
+function findUnclosedHeader(content, filePath, syntaxOptions) {
+	const syntax = getHeaderSyntaxForFile(filePath, syntaxOptions);
+	if (syntax.kind !== "block") {
+		return null;
+	}
+	const { prefix, body } = splitPreservedPrefix(filePath, content, syntaxOptions);
+	const scan = body.split("\n").slice(0, DEFAULT_MAX_HEADER_SCAN_LINES).join("\n");
+	if (!scan.startsWith("/*")) {
+		return null;
+	}
+	const lines = scan.split("\n");
+	const closer = scan.indexOf("*/", 2);
+	if (closer !== -1 && closer < lines[0].length) {
+		return null;
+	}
+	let offset = lines[0].length + 1;
+	let lastText = offset;
+	for (let index = 1; index < lines.length; index++) {
+		const line = lines[index];
+		if (isCommentStyleLine(line)) {
+			// The comment closes on a comment line: a header that is closed.
+			if (line.includes("*/")) {
+				return null;
+			}
+			if (line.trim() !== "") {
+				lastText = offset + line.length + 1;
+			}
+			offset += line.length + 1;
+			continue;
+		}
+		// Text or code before the closer. With no closer, or a closer on a comment line after the text,
+		// the comment is not an unclosed header followed by other content (a closed header holds text).
+		if (!/^[ \t]*\/\*/.test(line)) {
+			const closerLine = closer === -1 ? null : scan.slice(scan.lastIndexOf("\n", closer) + 1).split("\n")[0];
+			if (closerLine === null || isCommentStyleLine(closerLine)) {
+				return null;
+			}
+		}
+		const region = scan.slice(0, lastText);
+		const header = segmentLines(region, syntax);
+		if (!isFileHeader(header)) {
+			return null;
+		}
+		return {
+			start: prefix.length,
+			cut: prefix.length + lastText,
+			end: prefix.length + offset,
+			eol: region.includes("\r\n") ? "\r\n" : "\n"
+		};
+	}
+	return null;
+}
+
+/**
+ * Returns the content with the closer a file header lacks written after it (see
+ * {@link findUnclosedHeader}), so the rest of the parser reads a closed header. A file with no
+ * unclosed header is returned as it is.
+ * @param {string} content - File content.
+ * @param {string} filePath - File path used for syntax selection.
+ * @param {object} syntaxOptions - Syntax resolution options.
+ * @returns {string} The content with the header closed.
+ */
+function closeUnclosedHeader(content, filePath, syntaxOptions) {
+	const unclosed = findUnclosedHeader(content, filePath, syntaxOptions);
+	if (unclosed === null) {
+		return content;
+	}
+	return `${content.slice(0, unclosed.cut)} */${unclosed.eol}${content.slice(unclosed.cut)}`;
+}
+
+/**
  * Finds the first top-level project header block in a file.
  * @param {string} content - File content.
  * @param {string} [filePath=""] - File path used for syntax selection.
@@ -469,14 +541,16 @@ export function findProjectHeader(content, filePath = "", syntaxOptions = {}) {
 	const { prefix, body } = splitPreservedPrefix(filePath, content, syntaxOptions);
 	const scanLines = body.split("\n").slice(0, DEFAULT_MAX_HEADER_SCAN_LINES).join("\n");
 	const syntax = getHeaderSyntaxForFile(filePath, syntaxOptions);
-	const match = matchHeaderSegment(scanLines, syntax);
+	const unclosed = findUnclosedHeader(content, filePath, syntaxOptions);
+	const match = unclosed === null ? matchHeaderSegment(scanLines, syntax) : [""];
 
 	if (!match) {
 		return null;
 	}
 
-	let offset = 0;
-	let end = 0;
+	// An unclosed header is the first file header of the run, and ends where its blank lines do.
+	let offset = unclosed === null ? 0 : unclosed.end - prefix.length;
+	let end = offset;
 	while (true) {
 		const remaining = scanLines.slice(offset);
 		const segment = matchHeaderSegment(remaining, syntax);
@@ -523,7 +597,7 @@ export function findProjectHeader(content, filePath = "", syntaxOptions = {}) {
  */
 export function replaceOrInsertHeader(original, newHeader, filePath = "", syntaxOptions = {}) {
 	// A header an earlier version wrote above lines that must come first goes back below them.
-	const content = restoreTopLines(original, filePath, syntaxOptions);
+	const content = restoreTopLines(closeUnclosedHeader(original, filePath, syntaxOptions), filePath, syntaxOptions);
 	const existing = findProjectHeader(content, filePath, syntaxOptions);
 	const syntax = getHeaderSyntaxForFile(filePath, syntaxOptions);
 	// A line-comment header needs one blank line after it, or the comment that follows would read as part of it.
@@ -593,7 +667,7 @@ export function replaceOrInsertHeader(original, newHeader, filePath = "", syntax
 export function extractHeaderlessBody(original, filePath = "", syntaxOptions = {}) {
 	// Read a file an earlier version left with its header above lines that must come first as
 	// it reads once repaired, so the repair is not a content edit.
-	const content = restoreTopLines(original, filePath, syntaxOptions);
+	const content = restoreTopLines(closeUnclosedHeader(original, filePath, syntaxOptions), filePath, syntaxOptions);
 	const existing = findProjectHeader(content, filePath, syntaxOptions);
 	if (existing) {
 		// Non-field text in the header counts as content, read as if it sat in its own block
