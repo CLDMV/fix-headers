@@ -325,6 +325,33 @@ describe("a header with no closing */ (#249)", () => {
 		expect(result.changed === false).toBe(reason !== null);
 	});
 
+	it("keeps a closed header closed when text ends with the closer and code follows, or text holds /*", () => {
+		for (const [content, file] of [
+			["/*\n * @Project: x\n copyright */a{color:red}\n", "/r/a.css"],
+			["/**\n * @Project: x\n x */foo();\n", "/r/a.mjs"],
+			["/*\n * @Project: x\nlicense text (see /* nested)\n */\nfoo();\n", "/r/a.mjs"]
+		]) {
+			expect(getUnclosedCommentSkipReason(content, file)).toBeNull();
+			expect(findProjectHeader(content, file)?.end).toBe(content.search(/(?:a\{color|foo\(\))/));
+			const { nextContent } = replaceOrInsertHeader(content, NEXT, file);
+			if (!content.includes("nested")) {
+				expect(nextContent.match(/\*\//g).length).toBe(nextContent.match(/\/\*/g).length);
+			}
+		}
+	});
+
+	it("does not skip a closed header because a later comment, with no header field, never closes", () => {
+		for (const content of ["/**\n * @Project: x\n */\n/*\nfoo();\n", "/**\n * @Project: x\n */\n/* TODO fix\nfoo();\n"]) {
+			expect(getUnclosedCommentSkipReason(content, "/r/a.mjs")).toBeNull();
+		}
+	});
+
+	it("skips a long comment whose only closer is in code, and keeps a long comment that closes", () => {
+		const long = ` * line\n`.repeat(250);
+		expect(getUnclosedCommentSkipReason(`/*\n * @Project: x\n${long}foo(); /* c */\n`, "/r/a.mjs")).toMatch(/never closes/);
+		expect(getUnclosedCommentSkipReason(`/*\n * @Project: x\n${long} */\nfoo();\n`, "/r/a.mjs")).toBeNull();
+	});
+
 	it("repairs an unclosed header up to the scan window and skips one that runs past it", () => {
 		const header = (lines) => `/**\n *\t@Project: x\n${" * line\n".repeat(lines)}`;
 		expect(getUnclosedCommentSkipReason(header(150), "/r/a.mjs")).toBeNull();

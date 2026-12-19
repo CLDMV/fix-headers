@@ -464,6 +464,23 @@ function looksLikeCode(line) {
 }
 
 /**
+ * Whether the line holding a comment's first closer closes it: the closer starts the line (or the line is a comment
+ * line), or follows text that is not a `//` comment and does not end in a quote, with no quote right after it.
+ * A closer inside a string, or on a line with another comment opener, belongs to code.
+ * @param {string} closerLine - The line the comment's first `*` followed by `/` is on.
+ * @returns {boolean} Whether the comment closes there.
+ */
+function closerLineCloses(closerLine) {
+	const at = closerLine.indexOf("*/");
+	const before = closerLine.slice(0, at);
+	const after = closerLine.slice(at + 2);
+	if (closerLine.includes("/*")) {
+		return false;
+	}
+	return isCommentStyleLine(closerLine) || /^[ \t]*\**$/.test(before) || (!/^[ \t]*\/\/|['"`]$/.test(before) && !/^['"`]/.test(after));
+}
+
+/**
  * Finds a file header that never closed. A block comment whose first `*` followed by `/` comes
  * after a line that is not a comment line (code, or another comment opening at the start of a
  * line) did not close: that closer belongs to something after it, and block comments do not
@@ -538,13 +555,9 @@ function findUnclosedHeader(content, filePath, syntaxOptions) {
 			// before it closes a header holding that text. With no closer, the comment never closed.
 			if (closer !== -1) {
 				const closerLine = body.slice(body.lastIndexOf("\n", closer) + 1).split("\n")[0];
-				const opens = body.slice(offset, closer).includes("/*");
-				const before = closerLine.slice(0, closerLine.indexOf("*/"));
-				const after = closerLine.slice(closerLine.indexOf("*/") + 2);
-				// The closer closes the comment when it starts its line, or follows text that is not a `//` comment and
-				// does not end in a quote, with a space or the line's end after it; a closer in a string belongs to code.
-				const closes = /^[ \t]*\**$/.test(before) || (!/^[ \t]*\/\/|['"`]$/.test(before) && /^(?:[ \t].*)?\r?$/.test(after));
-				if (!opens && !closerLine.includes("/*") && (isCommentStyleLine(closerLine) || closes)) {
+				// Another comment opening between the text and the closer (at a line start, or after code) means the closer is its.
+				const opens = /\n[ \t]*\/\*/.test(`\n${body.slice(offset, closer)}`) || (line.includes("/*") && looksLikeCode(line));
+				if (!opens && closerLineCloses(closerLine)) {
 					return null;
 				}
 			}
@@ -571,6 +584,10 @@ function findUnclosedHeader(content, filePath, syntaxOptions) {
 		const header = unclosed();
 		return header === null || body.split("\n").length > lines.length ? { undecided: true } : settle(header);
 	}
+	// Comment lines to the end of the scan window and a closer past it: closed only when that closer closes its line.
+	if (body.split("\n").length > lines.length && unclosed() !== null) {
+		return closerLineCloses(body.slice(body.lastIndexOf("\n", closer) + 1).split("\n")[0]) ? null : { undecided: true };
+	}
 	return null;
 }
 
@@ -596,6 +613,10 @@ function analyzeUnclosedHeaders(content, filePath, syntaxOptions) {
 		const rest = out.slice(position);
 		const unclosed = findUnclosedHeader(rest, filePath, syntaxOptions);
 		if (unclosed !== null && "undecided" in unclosed) {
+			// A comment after the headers that holds no header field ends the run; it is not read as a header.
+			if (position > 0 && !/@(?:Project|Filename):/.test(rest.split("*/")[0])) {
+				break;
+			}
 			return { content, inserts: [], undecided: true };
 		}
 		if (unclosed !== null && !("undecided" in unclosed)) {
