@@ -112,7 +112,7 @@ describe("a header with no closing */ (#249)", () => {
 	});
 
 	it("keeps code with a /* or */ inside it, and never writes a second opener", () => {
-		const bodies = ["f(); /* c */\ng();\n", "const s = '*/';\nh();\n", "// see */ here\nh();\n", "x = 1; /* a\n b */\ny();\n"];
+		const bodies = ["f(); /* c */\ng();\n", "const s = '*/';\nh();\n", "x = 1; /* a\n b */\ny();\n"];
 		for (const body of bodies) {
 			const content = `${UNCLOSED}\n${body}`;
 			const { nextContent } = replaceOrInsertHeader(content, NEXT, "/r/a.mjs");
@@ -350,6 +350,18 @@ describe("a header with no closing */ (#249)", () => {
 		const long = ` * line\n`.repeat(250);
 		expect(getUnclosedCommentSkipReason(`/*\n * @Project: x\n${long}foo(); /* c */\n`, "/r/a.mjs")).toMatch(/never closes/);
 		expect(getUnclosedCommentSkipReason(`/*\n * @Project: x\n${long} */\nfoo();\n`, "/r/a.mjs")).toBeNull();
+	});
+
+	it("reads a closer after a balanced quote as closing, and skips a `//` line holding the closer", () => {
+		for (const [content, file] of [
+			['/*\n * @Project: x\nsee "MIT"*/\n.a{}\n', "/r/a.css"],
+			['/**\n * @Project: x\nsee "MIT"*/\nfoo();\n', "/r/a.mjs"]
+		]) {
+			expect(getUnclosedCommentSkipReason(content, file)).toBeNull();
+		}
+		const css = "/*\n * @Project: x\n// comment */\n.a{}\n";
+		expect(getUnclosedCommentSkipReason(css, "/r/a.css")).toMatch(/never closes/);
+		expect(replaceOrInsertHeader(css, "/*\n *\t@Project: y\n */", "/r/a.css").nextContent).toBe(css);
 	});
 
 	it("repairs an unclosed header up to the scan window and skips one that runs past it", () => {

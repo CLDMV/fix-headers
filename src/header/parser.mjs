@@ -477,7 +477,13 @@ function closerLineCloses(closerLine) {
 	if (closerLine.includes("/*")) {
 		return false;
 	}
-	return isCommentStyleLine(closerLine) || /^[ \t]*\**$/.test(before) || (!/^[ \t]*\/\/|['"`]$/.test(before) && !/^['"`]/.test(after));
+	if (isCommentStyleLine(closerLine) || /^[ \t]*\**$/.test(before)) {
+		return true;
+	}
+	// A closer after an odd number of one quote character is inside a string.
+	const quote = /['"`]$/.exec(before)?.[0];
+	const inString = quote !== undefined && before.split(quote).length % 2 === 0;
+	return !/^[ \t]*\/\//.test(before) && !inString && !/^['"`]/.test(after);
 }
 
 /**
@@ -570,6 +576,10 @@ function findUnclosedHeader(content, filePath, syntaxOptions) {
 		) {
 			return { undecided: true };
 		}
+		// A `//` line holding the closer reads as a comment in some languages and as comment text in others.
+		if (/^[ \t]*\/\/.*\*\//.test(line)) {
+			return { undecided: true };
+		}
 		const header = unclosed();
 		if (header === null) {
 			// A comment with a closer and no header field before it is a closed comment that is not a header.
@@ -651,7 +661,7 @@ export function getUnclosedCommentSkipReason(content, filePath = "", syntaxOptio
 		analyzeUnclosedHeaders(content, filePath, syntaxOptions).undecided ||
 		analyzeUnclosedHeaders(restoreTopLines(content, filePath, syntaxOptions), filePath, syntaxOptions).undecided;
 	return undecided
-		? "a comment at the top of the file never closes, so its header cannot be told apart from the code after it; close it by hand"
+		? "a comment at the top of the file never closes, or closes where code could be, so its header cannot be told apart from the code after it; check it by hand"
 		: null;
 }
 
