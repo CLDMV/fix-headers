@@ -541,9 +541,9 @@ function findUnclosedHeader(content, filePath, syntaxOptions) {
 				const opens = body.slice(offset, closer).includes("/*");
 				const before = closerLine.slice(0, closerLine.indexOf("*/"));
 				const after = closerLine.slice(closerLine.indexOf("*/") + 2);
-				// The closer closes the comment when it starts its line, or follows text with no quote or `//`
-				// before it and a space or the line's end after it; a closer between quotes belongs to code.
-				const closes = /^[ \t]*\**$/.test(before) || (!/['"`]|\/\//.test(before) && /^(?:[ \t].*)?\r?$/.test(after));
+				// The closer closes the comment when it starts its line, or follows text that is not a `//` comment and
+				// does not end in a quote, with a space or the line's end after it; a closer in a string belongs to code.
+				const closes = /^[ \t]*\**$/.test(before) || (!/^[ \t]*\/\/|['"`]$/.test(before) && /^(?:[ \t].*)?\r?$/.test(after));
 				if (!opens && !closerLine.includes("/*") && (isCommentStyleLine(closerLine) || closes)) {
 					return null;
 				}
@@ -625,7 +625,11 @@ function analyzeUnclosedHeaders(content, filePath, syntaxOptions) {
  * @returns {string | null} The reason, or null when the file can be read.
  */
 export function getUnclosedCommentSkipReason(content, filePath = "", syntaxOptions = {}) {
-	return analyzeUnclosedHeaders(restoreTopLines(content, filePath, syntaxOptions), filePath, syntaxOptions).undecided
+	// Read as the file is and as it reads once lines that must come first are moved back above its header.
+	const undecided =
+		analyzeUnclosedHeaders(content, filePath, syntaxOptions).undecided ||
+		analyzeUnclosedHeaders(restoreTopLines(content, filePath, syntaxOptions), filePath, syntaxOptions).undecided;
+	return undecided
 		? "a comment at the top of the file never closes, so its header cannot be told apart from the code after it; close it by hand"
 		: null;
 }
@@ -717,7 +721,7 @@ function findClosedProjectHeader(content, filePath, syntaxOptions) {
 export function replaceOrInsertHeader(original, newHeader, filePath = "", syntaxOptions = {}) {
 	// A header an earlier version wrote above lines that must come first goes back below them.
 	const analyzed = analyzeUnclosedHeaders(original, filePath, syntaxOptions);
-	if (analyzed.undecided) {
+	if (analyzed.undecided || getUnclosedCommentSkipReason(original, filePath, syntaxOptions) !== null) {
 		return { nextContent: original, changed: false, header: "", written: "", extraCopyrights: [] };
 	}
 	const content = restoreTopLines(analyzed.content, filePath, syntaxOptions);

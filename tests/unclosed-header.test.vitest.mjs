@@ -307,6 +307,24 @@ describe("a header with no closing */ (#249)", () => {
 		}
 	});
 
+	it("does not skip a closed header whose closer line holds quotes or a URL", () => {
+		for (const content of [
+			"/**\n * @Project: x\n * @Filename: a.mjs\n see http://a.b */\ncode();\n",
+			"/*\n@Project: x\n@Filename: a.mjs\nit's done */\n",
+			'/**\n * @Project: x\n say "hi" */\ncode();\n'
+		]) {
+			expect(getUnclosedCommentSkipReason(content, "/r/a.mjs")).toBeNull();
+		}
+	});
+
+	it("skips and replaces agree when lines that must come first sit under the header", () => {
+		const content =
+			"/**\n * @Project: x\n * @Filename: a.mjs\n * @Copyright: c\n */\n#!/usr/bin/env node\n\n/**\n * @Project: x\n * @Filename: a.mjs\n/* a */\n";
+		const reason = getUnclosedCommentSkipReason(content, "/r/a.mjs");
+		const result = replaceOrInsertHeader(content, NEXT, "/r/a.mjs");
+		expect(result.changed === false).toBe(reason !== null);
+	});
+
 	it("repairs an unclosed header up to the scan window and skips one that runs past it", () => {
 		const header = (lines) => `/**\n *\t@Project: x\n${" * line\n".repeat(lines)}`;
 		expect(getUnclosedCommentSkipReason(header(150), "/r/a.mjs")).toBeNull();
