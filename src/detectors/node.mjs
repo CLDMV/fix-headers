@@ -7,7 +7,7 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-11-25T13:49:52-08:00 (1795643392)
+ *	@Last modified time: 2026-12-19T12:15:16-08:00 (1797711316)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
@@ -68,7 +68,7 @@ function leadingHeaderFilename(content) {
 	if (!match) {
 		return null;
 	}
-	const field = /^[\s*]*@Filename:[ \t]*(\S+)/m.exec(match[0]);
+	const field = /^(?:[\s*]*|[ \t]*\/\*+![ \t]*)@Filename:[ \t]*(\S+)/m.exec(match[0]);
 	return field ? field[1] : null;
 }
 

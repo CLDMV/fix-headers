@@ -7,7 +7,7 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-11-25T13:07:25-08:00 (1795640845)
+ *	@Last modified time: 2026-12-19T12:15:17-08:00 (1797711317)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
@@ -22,14 +22,14 @@
  */
 
 /**
- * The start of a vi/Vim/ex modeline in a comment line: the comment opener (`#`, `//`, `/*` or
+ * The start of a vi/Vim/ex modeline in a comment line: the comment opener (`#`, `//`, `/*`, `/*!` or
  * `<!--`), white space, then `vi:`, `vim:`, `vim<version>:` (with an optional `<`, `=` or `>`),
  * `Vim:` or `ex:`. The rest of the line is captured; {@link isModeline} trims it and takes a
  * closing `*\/` or `-->` off with string operations, so no two quantifiers compete for the same
  * white space.
  * @type {RegExp}
  */
-const MODELINE_START = /^(?:#|\/\/|\/\*+|<!--)[ \t]+(vi|vim(?:[<=>]?\d+)?|Vim|ex):(.*)$/;
+const MODELINE_START = /^(?:#|\/\/|\/\*+!?|<!--)[ \t]+(vi|vim(?:[<=>]?\d+)?|Vim|ex):(.*)$/;
 
 /**
  * One option of a modeline: `opt`, `noopt`, `opt!`, `opt&`, or `opt=val` (also `+=`, `-=`,
