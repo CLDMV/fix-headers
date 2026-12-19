@@ -7,7 +7,7 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-11-27T12:50:52-08:00 (1795812652)
+ *	@Last modified time: 2026-12-18T19:27:12-08:00 (1797650832)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
@@ -71,7 +71,7 @@ import { assertTimeZone, toDatePayload } from "../utils/time.mjs";
  *  marker?: string | null,
  *  authorName?: string,
  *  authorEmail?: string,
- *  company?: string,
+ *  company?: string | { name?: string, source?: "config" | "comment" | "comment-first" | "config-first" | "none", signers?: string[] | string },
  *  companyName?: string,
  *  copyrightStartYear?: number,
  *  spacing?: number,
@@ -326,8 +326,11 @@ export async function fixHeaders(options = {}) {
 	}
 	const forcedDetectors = resolveForcedDetectors(effectiveOptions.forcedDetectors);
 	const scanRoot = resolve(effectiveOptions.projectRoot || effectiveOptions.cwd || process.cwd());
+	// Per-run cache of the personal company git lookup, shared by every file's metadata resolution.
+	const companyCache = new Map();
 	const metadata = await resolveProjectMetadata({
 		...effectiveOptions,
+		cache: companyCache,
 		cwd: scanRoot
 	});
 	resolveLayoutCount(effectiveOptions.spacing, "spacing", DEFAULT_HEADER_SPACING);
@@ -435,6 +438,7 @@ export async function fixHeaders(options = {}) {
 
 		const fileMetadata = await resolveProjectMetadata({
 			...effectiveOptions,
+			cache: companyCache,
 			cwd: scanRoot,
 			targetFilePath: filePath
 		});

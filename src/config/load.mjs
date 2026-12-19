@@ -7,7 +7,7 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-11-25T13:07:23-08:00 (1795640843)
+ *	@Last modified time: 2026-12-18T19:27:11-08:00 (1797650831)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
@@ -16,6 +16,7 @@
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, isAbsolute, resolve } from "node:path";
+import { validateCompanyOption } from "../detect/company.mjs";
 
 /**
  * @fileoverview Shared JSON config loader for the CLI `--config` flag and the API
@@ -189,6 +190,11 @@ async function loadSource(source, chain) {
 	}
 
 	const { extends: references, ...own } = parsed;
+	// A string `company` means `{ name }`: normalised before merging so that a config extending one that sets a
+	// string can still add `source` or `signers` without losing the name.
+	if (own.company !== undefined) {
+		own.company = validateCompanyOption(own.company, `"company" in ${label}`);
+	}
 	/** @type {Record<string, unknown>} */
 	let merged = {};
 	for (const reference of readExtends(references, label)) {
@@ -224,7 +230,13 @@ export async function applyConfigOption(options, key) {
 	}
 
 	const cwd = typeof options.cwd === "string" && options.cwd.length > 0 ? options.cwd : process.cwd();
-	const merged = { ...(await loadConfigFile(configPath, cwd)), ...options };
+	const loaded = await loadConfigFile(configPath, cwd);
+	/** @type {Record<string, unknown>} */
+	const merged = { ...loaded, ...options };
+	// A `company` string passed directly (CLI `--company`) sets only the name; `source` and `signers` stay from the config.
+	if (typeof options.company === "string" && isPlainObject(loaded.company)) {
+		merged.company = { ...loaded.company, name: options.company };
+	}
 	delete merged[key];
 	return /** @type {T} */ (merged);
 }
