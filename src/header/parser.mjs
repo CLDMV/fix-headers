@@ -7,7 +7,7 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-11-25T13:07:26-08:00 (1795640846)
+ *	@Last modified time: 2026-12-19T12:13:00-08:00 (1797711180)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
@@ -125,8 +125,9 @@ function isFileHeader(lines) {
 
 /**
  * Splits one matched header segment into its lines, as written, with the comment's own
- * opening and closing delimiters taken off. Text sharing a line with a block opener is
- * given the syntax's block line prefix so it still reads as a line of a block comment.
+ * opening (a `!` right after the stars included) and closing delimiters taken off. Text sharing a
+ * line with a block opener is given the syntax's block line prefix so it still reads as a line of
+ * a block comment.
  * @param {string} segment - One matched header comment (trailing blank lines included).
  * @param {{kind: "block" | "line" | "html", linePrefix?: string, blockLinePrefix?: string}} syntax - Header syntax descriptor.
  * @returns {Array<{raw: string, text: string}>} Each line as written and its text without the comment prefix.
@@ -142,7 +143,8 @@ function segmentLines(segment, syntax) {
 	}
 
 	const html = syntax.kind === "html";
-	const inner = html ? body.replace(/^<!--/, "").replace(/--!?>\s*$/, "") : body.replace(/^\/\*+/, "").replace(/\*+\/\s*$/, "");
+	// One `!` (and any stars after it) belong to the opener; a second `!` is text.
+	const inner = html ? body.replace(/^<!--/, "").replace(/--!?>\s*$/, "") : body.replace(/^\/\*+(?:!\**)?/, "").replace(/\*+\/\s*$/, "");
 	const linePrefix = syntax.blockLinePrefix || (html ? "\t" : " *\t");
 	const strip = html ? /^\s*/ : /^\s*\*?[ \t]*/;
 	const lines = inner.split("\n").map((line, index) => {
@@ -583,7 +585,9 @@ function findUnclosedHeader(content, filePath, syntaxOptions) {
 		const header = unclosed();
 		if (header === null) {
 			// A comment with a closer and no header field before it is a closed comment that is not a header.
-			return closer !== -1 && !/^[ \t]*(?:\/?\*+)?[ \t]*@(?:Project|Filename):/m.test(body.slice(0, closer)) ? null : { undecided: true };
+			return closer !== -1 && !/^[ \t]*(?:\/\*+!?|\*+)?[ \t]*@(?:Project|Filename):/m.test(body.slice(0, closer))
+				? null
+				: { undecided: true };
 		}
 		// The line the header ends at is read as code. A line that could be comment text (an indented `*` line, or
 		// a line that does not look like code) leaves the file as it is.

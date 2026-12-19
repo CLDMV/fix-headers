@@ -7,7 +7,7 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-11-25T13:07:23-08:00 (1795640843)
+ *	@Last modified time: 2026-12-19T12:17:28-08:00 (1797711448)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
@@ -35,10 +35,10 @@ const PROLOGUE_SCAN_LINES = 400;
 const LICENSE_NOTICE = /\bcopyright\b|\blicen[cs]e[ds]?\b|SPDX-License-Identifier|\bpublic domain\b/i;
 
 /**
- * A `@Project:` or `@Filename:` field line, which makes a comment a fix-headers header.
+ * A `@Project:` or `@Filename:` field line (also on the line of a `/*!` opener), which makes a comment a fix-headers header.
  * @type {RegExp}
  */
-const HEADER_FIELD = /^[\s*/]*@(?:Project|Filename):/m;
+const HEADER_FIELD = /^(?:[\s*/]*|[ \t]*\/\*+!?[ \t]*)@(?:Project|Filename):/m;
 
 /**
  * Resolves C/C++ comment syntax. The header is a plain `/* … *\/` comment, not `/** … *\/`,
