@@ -540,7 +540,18 @@ function findUnclosedHeader(content, filePath, syntaxOptions) {
 		) {
 			return { undecided: true };
 		}
-		return unclosed() ?? (closer === -1 && !/^[ \t]*\/\*/.test(line) ? null : { undecided: true });
+		const header = unclosed();
+		if (header === null) {
+			return closer === -1 && !/^[ \t]*\/\*/.test(line) ? null : { undecided: true };
+		}
+		// The line the header ends at is read as code. A line that could be comment text (an indented `*` line, or
+		// a line with none of the characters code has) leaves the file as it is.
+		const opener = /^[ \t]*\/\*/.test(line);
+		return opener || (!/^[ \t]+\*/.test(line) && /[;{}()=<>[\]]|^[ \t]*\/\//.test(line)) ? header : { undecided: true };
+	}
+	// A header that runs past the scan window cannot be told from code beyond it.
+	if (closer === -1 && body.split("\n").length > lines.length) {
+		return unclosed() === null ? null : { undecided: true };
 	}
 	return closer === -1 ? unclosed() : null;
 }

@@ -238,10 +238,17 @@ describe("a header with no closing */ (#249)", () => {
 		}
 	});
 
-	it("reads indented * code after an unclosed header as code when the header is indented differently", () => {
-		const css = "/*\n *\t@Project: x\n\n  * { margin: 0 }\n/* c */\na{color:red}\n";
-		const { nextContent } = replaceOrInsertHeader(css, "/*\n *\t@Project: y\n */", "/r/a.css");
-		expect(nextContent).toBe("/*\n *\t@Project: y\n */\n\n\n  * { margin: 0 }\n/* c */\na{color:red}\n");
+	it("leaves a file alone when a line after an unclosed header could be comment text or code", () => {
+		const shapes = [
+			"/*\n *\t@Project: x\n\n  * { margin: 0 }\n/* c */\na{color:red}\n",
+			"/**\n *\t@Project: x\n *\n\t*\tmixed tab\n\nfoo();\n/** d */\n",
+			"/**\n *\t@Project: x\ntext no star\n/** doc */\nfoo();\n",
+			`/**\n *\t@Project: x\n${" * line\n".repeat(250)}`
+		];
+		for (const content of shapes) {
+			expect(getUnclosedCommentSkipReason(content, "/r/a.mjs")).toMatch(/never closes/);
+			expect(replaceOrInsertHeader(content, NEXT, "/r/a.mjs").nextContent).toBe(content);
+		}
 	});
 
 	it("keeps a closed comment longer than the scan window closed", () => {
