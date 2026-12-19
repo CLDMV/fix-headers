@@ -14,17 +14,17 @@ Headers stay correct without hand-editing: `@Date` follows the file's real creat
 
 ## ✨ What's New
 
-### Latest: v2.6.5 (December 2026)
+### Latest: v2.7.0 (December 2026)
 
-- **Dev tooling only** — tests run on `@cldmv/vitest-runner` 2.2.0 with vitest 5.1.2, dev configs move to `@cldmv/configs` 1.7.1, and the manifest-drivers test no longer needs a git checkout around it ([#241](https://github.com/CLDMV/fix-headers/pull/241)). No runtime code changed.
-- [View full v2.6.5 Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.6.5.md)
+- **Company tag only for signing-key names** — with `useGpgSignerAuthor` on, the repo `company` is applied only to a name resolved from the OpenPGP signing key, so outside contributors are no longer tagged with your organisation ([#246](https://github.com/CLDMV/fix-headers/pull/246)). `company` also takes `{ name, source, signers }` (`config`, `comment`, `comment-first`, `config-first`, `none`, plus email globs), and a personal setting via `FIX_HEADERS_COMPANY` or `git config fixheaders.company` lets each person set their own.
+- [View full v2.7.0 Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.7.0.md)
 
 ### Recent Releases
 
+- **v2.6.5** (December 2026) — dev tooling only: `@cldmv/vitest-runner` 2.2.0, `@cldmv/configs` 1.7.1 ([Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.6.5.md))
 - **v2.6.4** (December 2026) — lockfiles (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `bun.lock` and others) are skipped by default ([Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.6.4.md))
 - **v2.6.3** (December 2026) — dev tooling only: `@cldmv/configs` 1.6.0 ([Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.6.3.md))
 - **v2.6.2** (November 2026) — `require()` keeps `.default` and the ESM names: `require(x).default` and `const { fixHeaders } = require(x)` work ([Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.6.2.md))
-- **v2.6.1** (November 2026) — dev tooling only: `@cldmv/vitest-runner` 1.11.3, `@cldmv/configs` 1.5.0 and the v4.47.0 `dependabot.yml` groups ([Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.6.1.md))
 
 📚 For complete release notes, see the [docs/changelog/](https://github.com/CLDMV/fix-headers/tree/master/docs/changelog/) folder.
 
