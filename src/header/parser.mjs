@@ -559,7 +559,8 @@ function findUnclosedHeader(content, filePath, syntaxOptions) {
 		}
 		const header = unclosed();
 		if (header === null) {
-			return { undecided: true };
+			// A comment with a closer and no header field before it is a closed comment that is not a header.
+			return closer !== -1 && !/^[ \t]*(?:\/?\*+)?[ \t]*@(?:Project|Filename):/m.test(body.slice(0, closer)) ? null : { undecided: true };
 		}
 		// The line the header ends at is read as code. A line that could be comment text (an indented `*` line, or
 		// a line that does not look like code) leaves the file as it is.

@@ -292,6 +292,21 @@ describe("a header with no closing */ (#249)", () => {
 		expect(getUnclosedCommentSkipReason(header, "/r/a.mjs")).toBeNull();
 	});
 
+	it("does not skip a closed license comment, whatever its text holds", () => {
+		for (const content of [
+			"/*\n This is the project's license\n don't remove */\ncode();\n",
+			'/*\nLicense "MIT"\nstop "here" */\ncode();\n',
+			"/*\nLicense text\nsee a//b here */\ncode();\n",
+			"/*\r\n it's\r\n it's */\r\ncode();\r\n",
+			"/*\n a's\n b's */\n/*\n c's\n d's */\nx();\n",
+			"/*\n license /* x\n more */\ncode();\n",
+			"/*\n license\n text*/code();\n",
+			"/*\nA\n*/ /* b */\ncode();\n"
+		]) {
+			expect(getUnclosedCommentSkipReason(content, "/r/a.mjs")).toBeNull();
+		}
+	});
+
 	it("repairs an unclosed header up to the scan window and skips one that runs past it", () => {
 		const header = (lines) => `/**\n *\t@Project: x\n${" * line\n".repeat(lines)}`;
 		expect(getUnclosedCommentSkipReason(header(150), "/r/a.mjs")).toBeNull();
