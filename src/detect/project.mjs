@@ -7,7 +7,7 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-11-25T13:07:23-08:00 (1795640843)
+ *	@Last modified time: 2026-12-18T19:27:12-08:00 (1797650832)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
@@ -16,7 +16,8 @@
 import { basename, dirname, extname, resolve } from "node:path";
 import { getEnabledDetectors } from "../detectors/index.mjs";
 import { resolveManifestProject } from "../drivers/index.mjs";
-import { detectGitAuthor } from "../utils/git.mjs";
+import { detectGitIdentity } from "../utils/git.mjs";
+import { resolveAuthorCompany } from "./company.mjs";
 import { hasAngleTag } from "../utils/text.mjs";
 
 /**
@@ -132,7 +133,8 @@ export async function detectProjectFromMarkers(cwd, options = {}) {
  *  useGpgSignerAuthor?: boolean,
  *  authorName?: string,
  *  authorEmail?: string,
- *  company?: string,
+ *  company?: string | import("./company.mjs").CompanyOption,
+ *  cache?: Map<string, Promise<string | null>>,
  *  companyName?: string,
  *  copyrightStartYear?: number
  * }} [options={}] - Detection options and overrides.
@@ -160,10 +162,11 @@ export async function resolveProjectMetadata(options = {}) {
 	const preferredExtension = options.targetFilePath ? extname(cwd).toLowerCase() : "";
 	const scanRoot = resolve(options.projectRoot || options.cwd || process.cwd());
 	const detected = await detectProjectFromMarkers(detectFrom, { detectors, preferredExtension, scanRoot });
-	const gitAuthor = await detectGitAuthor(detected.rootDir, {
+	const gitAuthor = await detectGitIdentity(detected.rootDir, {
 		useGpgSignerAuthor: options.useGpgSignerAuthor === true
 	});
 	const baseAuthorName = options.authorName || gitAuthor.authorName || "Unknown Author";
+	const authorCompany = await resolveAuthorCompany(detected.rootDir, options, gitAuthor);
 	const companyOption = typeof options.companyName === "string" ? options.companyName.trim() : "";
 
 	return {
@@ -172,7 +175,7 @@ export async function resolveProjectMetadata(options = {}) {
 		language: options.language || detected.language,
 		projectRoot: options.projectRoot || detected.rootDir,
 		marker: options.marker === undefined ? detected.marker : options.marker,
-		authorName: formatAuthorNameWithCompany(baseAuthorName, options.company),
+		authorName: formatAuthorNameWithCompany(baseAuthorName, authorCompany),
 		authorEmail: options.authorEmail || gitAuthor.authorEmail || "unknown@example.com",
 		companyName: companyOption || detected.companyName,
 		companyNameSource: companyOption ? { from: "option" } : detected.companyNameSource,

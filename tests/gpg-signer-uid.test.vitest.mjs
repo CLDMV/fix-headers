@@ -7,7 +7,7 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-11-25T13:07:28-08:00 (1795640848)
+ *	@Last modified time: 2026-12-18T19:20:31-08:00 (1797650431)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
@@ -200,7 +200,7 @@ describe("detectGitAuthor with useGpgSignerAuthor", () => {
 });
 
 describe("fixHeaders with useGpgSignerAuthor and company", () => {
-	it("writes the signer name without its UID comment and with the company suffix", async () => {
+	it("writes the %GS fallback name without its UID comment and without the company suffix", async () => {
 		const { workspace, restore } = await createShimmedWorkspace("gpg-uid-fix-headers", [
 			{ match: "log -1 --format=%GS", output: "Nate Corcoran (2023 PC) <Shinrai@users.noreply.github.com>" }
 		]);
@@ -216,7 +216,7 @@ describe("fixHeaders with useGpgSignerAuthor and company", () => {
 
 			expect(result.filesScanned).toBe(1);
 			const header = result.changes[0]?.sample?.newValue;
-			expect(header).toContain("@Author: Nate Corcoran <CLDMV>");
+			expect(header).toMatch(/@Author: Nate Corcoran\n/);
 			expect(header).not.toContain("2023 PC");
 		} finally {
 			await restore();

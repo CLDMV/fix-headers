@@ -7,7 +7,7 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-11-25T13:07:26-08:00 (1795640846)
+ *	@Last modified time: 2026-12-18T19:27:16-08:00 (1797650836)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
@@ -55,18 +55,19 @@ function isEscaped(text, index) {
 }
 
 /**
- * Removes a trailing OpenPGP user-ID comment from the name part of a UID.
+ * Splits a trailing OpenPGP user-ID comment off the name part of a UID.
  * A UID has the form `Name (Comment) <email>`; the comment is the parenthesised
  * group that ends the name part. Nested parentheses are balanced and
  * backslash-escaped parentheses (RFC 2822 quoted-pair) are treated as literal
  * text. Parentheses anywhere else in the name are kept.
  * @param {string} namePart - UID text before the `<email>` (or the whole UID when there is no email).
- * @returns {string} Name with the trailing comment removed, or the input unchanged when there is none.
+ * @returns {{name: string, comment: string | null}} The name with the trailing comment removed and the comment text
+ *   (null when there is none); the input is returned unchanged as the name when there is no comment.
  */
-function stripUidComment(namePart) {
+function splitUidComment(namePart) {
 	const text = namePart.trim();
 	if (!text.endsWith(")") || isEscaped(text, text.length - 1)) {
-		return text;
+		return { name: text, comment: null };
 	}
 
 	let depth = 0;
@@ -77,11 +78,27 @@ function stripUidComment(namePart) {
 		}
 		depth += character === ")" ? 1 : -1;
 		if (depth === 0) {
-			return text.slice(0, index).trim();
+			return {
+				name: text.slice(0, index).trim(),
+				comment:
+					text
+						.slice(index + 1, text.length - 1)
+						.replace(/\\([()])/g, "$1")
+						.trim() || null
+			};
 		}
 	}
 
-	return text;
+	return { name: text, comment: null };
+}
+
+/**
+ * Removes a trailing OpenPGP user-ID comment from the name part of a UID.
+ * @param {string} namePart - UID text before the `<email>` (or the whole UID when there is no email).
+ * @returns {string} Name with the trailing comment removed, or the input unchanged when there is none.
+ */
+function stripUidComment(namePart) {
+	return splitUidComment(namePart).name;
 }
 
 /**
@@ -103,6 +120,20 @@ export function parseSignerUid(signerUid) {
 	const authorName = stripUidComment(rawName) || rawName || null;
 
 	return { authorName, authorEmail };
+}
+
+/**
+ * Reads the company a signer UID declares in its comment (`Name (Example Corp) <email>` gives `Example Corp`).
+ * Null when the UID has no comment, the comment is empty, or the UID is only a comment (then it is the name).
+ * @param {string} signerUid - Raw signer UID.
+ * @returns {string | null} The comment text, or null.
+ */
+export function parseSignerUidComment(signerUid) {
+	const trimmed = signerUid.trim();
+	const emailMatch = trimmed.match(/<([^>\n]+)>\s*$/);
+	const rawName = (emailMatch ? trimmed.slice(0, emailMatch.index) : trimmed).trim();
+	const { name, comment } = splitUidComment(rawName);
+	return name.length > 0 ? comment : null;
 }
 
 /**
@@ -179,25 +210,74 @@ export async function readSigningKeyUid(cwd) {
  * @returns {Promise<{authorName: string | null, authorEmail: string | null}>} Author information.
  */
 export async function detectGitAuthor(cwd, options = {}) {
+	const { authorName, authorEmail } = await detectGitIdentity(cwd, options);
+	return { authorName, authorEmail };
+}
+
+/**
+ * Detects the git identity like {@link detectGitAuthor}, and says whether the name came from the
+ * OpenPGP signing key and which company that key's user ID declares.
+ * @param {string} cwd - Project directory.
+ * @param {{useGpgSignerAuthor?: boolean}} [options={}] - Detection options.
+ * @returns {Promise<{
+ *  authorName: string | null,
+ *  authorEmail: string | null,
+ *  fromSigningKey: boolean,
+ *  nameSource: "signing-key" | "signer" | "user-name" | "last-commit" | null,
+ *  signerCompany: string | null,
+ *  signerEmail: string | null
+ * }>} Identity. `fromSigningKey` is true only when `useGpgSignerAuthor` is on and the name was
+ * taken from the configured OpenPGP signing key's user ID (not from `%GS`, `user.name` or the last
+ * commit's author). `nameSource` says where the name came from: the signing key, the last commit's signer
+ * (`%GS`), `git config user.name`, or the last commit's author. `signerCompany` is that user ID's comment and `signerEmail` its email, each null when absent.
+ */
+export async function detectGitIdentity(cwd, options = {}) {
 	let authorName = await runGit(cwd, ["config", "--get", "user.name"]);
 	let authorEmail = await runGit(cwd, ["config", "--get", "user.email"]);
+	let fromSigningKey = false;
+	/** @type {"signing-key" | "signer" | "user-name" | "last-commit" | null} */
+	let nameSource = authorName ? "user-name" : null;
+	let signerCompany = null;
+	let signerEmail = null;
 	if (options.useGpgSignerAuthor === true) {
-		const signerUid = (await readSigningKeyUid(cwd)) || (await runGit(cwd, ["log", "-1", "--format=%GS"]));
+		const keyUid = await readSigningKeyUid(cwd);
+		const signerUid = keyUid || (await runGit(cwd, ["log", "-1", "--format=%GS"]));
 		const signerIdentity = parseSignerUid(signerUid || "");
+		if (signerIdentity.authorName) {
+			nameSource = keyUid ? "signing-key" : "signer";
+		}
 		authorName = signerIdentity.authorName || authorName;
 		authorEmail = authorEmail || signerIdentity.authorEmail;
+		if (keyUid && signerIdentity.authorName) {
+			fromSigningKey = true;
+			signerCompany = parseSignerUidComment(keyUid);
+			signerEmail = signerIdentity.authorEmail;
+		}
 	}
 
 	if (!authorName || !authorEmail) {
 		const fallback = await runGit(cwd, ["log", "-1", "--format=%an|%ae"]);
 		if (fallback) {
 			const [fallbackName, fallbackEmail] = fallback.split("|");
+			if (!authorName && fallbackName) {
+				nameSource = "last-commit";
+			}
 			authorName = authorName || fallbackName || null;
 			authorEmail = authorEmail || fallbackEmail || null;
 		}
 	}
 
-	return { authorName, authorEmail };
+	return { authorName, authorEmail, fromSigningKey, nameSource, signerCompany, signerEmail };
+}
+
+/**
+ * Reads the personal company setting, `git config --get fixheaders.company`, with git's normal
+ * precedence (the repository's config, then the user's global config, then the system's).
+ * @param {string} cwd - Project directory.
+ * @returns {Promise<string | null>} The setting, or null when unset or blank.
+ */
+export async function readPersonalCompany(cwd) {
+	return runGit(cwd, ["config", "--get", "fixheaders.company"]);
 }
 
 /**
