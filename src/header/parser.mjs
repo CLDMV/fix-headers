@@ -478,7 +478,8 @@ function findUnclosedHeader(content, filePath, syntaxOptions) {
 		return null;
 	}
 	const lines = scan.split("\n");
-	const closer = scan.indexOf("*/", 2);
+	// The closer is looked for in the whole file: a comment longer than the scan window is closed, not unclosed.
+	const closer = body.indexOf("*/", 2);
 	if (closer !== -1 && closer < lines[0].length) {
 		return null;
 	}
@@ -519,12 +520,20 @@ function findUnclosedHeader(content, filePath, syntaxOptions) {
 			// Text or code before the closer. A closer that ends a line of text with no comment opener
 			// before it closes a header holding that text. With no closer, the comment never closed.
 			if (closer !== -1) {
-				const closerLine = scan.slice(scan.lastIndexOf("\n", closer) + 1).split("\n")[0];
-				const opens = scan.slice(offset, closer).includes("/*");
+				const closerLine = body.slice(body.lastIndexOf("\n", closer) + 1).split("\n")[0];
+				const opens = body.slice(offset, closer).includes("/*");
 				if (!opens && (isCommentStyleLine(closerLine) || (/\*\/[ \t]*\r?$/.test(closerLine) && !closerLine.includes("/*")))) {
 					return null;
 				}
 			}
+		}
+		// The next comment must close on a line that ends with its closer, or the closer belongs to code.
+		if (
+			/^[ \t]*\/\*/.test(line) &&
+			closer !== -1 &&
+			!/\*\/[ \t]*\r?$/.test(body.slice(body.lastIndexOf("\n", closer) + 1).split("\n")[0])
+		) {
+			return { undecided: true };
 		}
 		return unclosed() ?? (closer === -1 && !/^[ \t]*\/\*/.test(line) ? null : { undecided: true });
 	}

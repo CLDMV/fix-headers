@@ -209,6 +209,22 @@ describe("a header with no closing */ (#249)", () => {
 		expect(nextContent).toBe("/*\n *\t@Project: y\n */\n\n\n  * { margin: 0 }\n/* c */\na{color:red}\n");
 	});
 
+	it("keeps a closed comment longer than the scan window closed", () => {
+		const content = `/**\n * @Project: x\n${" * line\n".repeat(250)} */\ncode();\n`;
+		const { nextContent } = replaceOrInsertHeader(content, NEXT, "/r/a.mjs");
+		expect(nextContent.split("*/").length - 1).toBe(nextContent.split("/*").length - 1);
+		expect(nextContent.endsWith("code();\n")).toBe(true);
+		expect(replaceOrInsertHeader(nextContent, NEXT, "/r/a.mjs").changed).toBe(false);
+	});
+
+	it("leaves a file alone when the comment after an unclosed header closes inside code", () => {
+		for (const code of ['x = "*/";\n', "f(a */ b);\n"]) {
+			const content = `${UNCLOSED}\n/* note\n${code}`;
+			expect(getUnclosedCommentSkipReason(content, "/r/a.mjs")).toMatch(/never closes/);
+			expect(replaceOrInsertHeader(content, NEXT, "/r/a.mjs").nextContent).toBe(content);
+		}
+	});
+
 	it("handles BOM, shebang, PHP and JSONC prefixes", () => {
 		const cases = [
 			["\uFEFF", "/r/a.mjs"],
