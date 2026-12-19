@@ -58,11 +58,38 @@ describe("a header with no closing */ (#249)", () => {
 		expect(out).toBe(`${NEXT}\n\n\n\t/* note */\ncode();\n`);
 	});
 
-	it("keeps code between an unclosed header and the next comment (that shape is not repaired)", () => {
+	it("closes an unclosed header above code, keeping the code and the next comment's one opener", () => {
 		const content = `${UNCLOSED}\nconst a = 1;\nfunction f() {}\n\n/** doc */\nf();\n`;
 		const { nextContent } = replaceOrInsertHeader(content, NEXT, "/r/a.mjs");
-		expect(nextContent).toContain("const a = 1;\nfunction f() {}");
-		expect(nextContent).toContain("f();");
+		expect(nextContent).toBe(`${NEXT}\n\n\nconst a = 1;\nfunction f() {}\n\n/** doc */\nf();\n`);
+		expect(replaceOrInsertHeader(nextContent, NEXT, "/r/a.mjs").changed).toBe(false);
+	});
+
+	it("closes an unclosed header whose next comment follows with no blank line", () => {
+		for (const next of ["/* c */\ncode();\n", "/** doc\n * more\n */\ncode();\n"]) {
+			const { nextContent } = replaceOrInsertHeader(`${UNCLOSED.replace(/ \*\n$/, "")}${next}`, NEXT, "/r/a.mjs");
+			expect(nextContent).toBe(`${NEXT}\n\n\n${next}`);
+			expect(replaceOrInsertHeader(nextContent, NEXT, "/r/a.mjs").changed).toBe(false);
+		}
+	});
+
+	it("never writes a second opener and never drops code, in CRLF files either", () => {
+		const shapes = [
+			`${UNCLOSED}\nconst a = 1;\n\n/** doc */\nf();\n`,
+			`${UNCLOSED}/** doc */\nf();\n`,
+			`${UNCLOSED}\n// line comment\nconst b = 2;\n/* c */\nf();\n`
+		];
+		for (const shape of shapes) {
+			for (const content of [shape, shape.replace(/\n/g, "\r\n")]) {
+				const { nextContent } = replaceOrInsertHeader(content, NEXT, "/r/a.mjs");
+				expect(nextContent).not.toMatch(/\/\*\*\r?\n\/\*/);
+				expect(nextContent.match(/\/\*/g).length).toBe(content.match(/\/\*/g).length);
+				expect(nextContent.match(/\*\//g).length).toBe(nextContent.match(/\/\*/g).length);
+				for (const code of ["f();", "const a = 1;", "const b = 2;", "// line comment"]) {
+					expect(nextContent.includes(code)).toBe(content.includes(code));
+				}
+			}
+		}
 	});
 
 	it("works for CSS and PHP block headers", () => {
@@ -82,9 +109,10 @@ describe("a header with no closing */ (#249)", () => {
 		expect(replaceOrInsertHeader(nextContent, NEXT, "/r/a.mjs").changed).toBe(false);
 	});
 
-	it("keeps a closed header holding a bare /* line whole", () => {
+	it("reads a bare /* line inside a header as the next comment, never writing a second opener", () => {
 		const content = "/**\n *\t@Project: x\n/* weird\n *\t@Copyright: c\n */\ncode();\n";
-		expect(findProjectHeader(content, "/r/a.mjs")).toEqual({ start: 0, end: content.indexOf("code();") });
+		const { nextContent } = replaceOrInsertHeader(content, NEXT, "/r/a.mjs");
+		expect(nextContent).toBe(`${NEXT}\n\n\n/* weird\n *\t@Copyright: c\n */\ncode();\n`);
 	});
 
 	it("still leaves an unclosed comment with no later opener alone", () => {

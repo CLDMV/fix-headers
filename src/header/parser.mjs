@@ -95,16 +95,25 @@ function matchHeaderSegment(content, syntax) {
 	// at the header's own terminator.
 	const blockEnd = escapeRegex((syntax.blockEnd || " */").trim());
 	const closed = content.match(new RegExp(`^/\\*[\\s\\S]*?${blockEnd}(?:\\r?\\n)*`));
-	// A comment whose first `*/` lies past a blank line and another `/*` at the start of a line
-	// never closed: that `*/` belongs to the next comment. The unclosed comment ends where the
-	// next one opens, but only when every line of it reads as a line of a block comment (blank,
-	// or starting with `*`), so code between it and the next comment is never taken for header.
-	const unclosed = content.match(/^\/\*[\s\S]*?\r?\n(?:[ \t]*\r?\n)+(?=[ \t]*\/\*)/);
-	if (unclosed !== null && (closed === null || unclosed[0].length < closed[0].replace(/(?:\r?\n)+$/, "").length)) {
-		const lines = unclosed[0].split("\n").slice(1);
-		if (lines.every((line) => /^[ \t]*(?:\*.*)?\r?$/.test(line))) {
-			return unclosed;
+	// A comment whose first `*/` lies past another `/*` at the start of a line never closed: that
+	// `*/` belongs to the next comment, and block comments do not nest, so the `/*` is not header text.
+	// The unclosed comment ends at its last line that reads as a line of a block comment (blank, or
+	// starting with `*`) before that opener or before the first line of anything else, so the next
+	// comment keeps its one opener and code between the two is never taken for header.
+	const opener = /\r?\n[ \t]*\/\*/.exec(content);
+	if (opener !== null && (closed === null || opener.index < closed[0].replace(/(?:\r?\n)+$/, "").length)) {
+		const lineStart = opener.index + opener[0].indexOf("\n") + 1;
+		const lines = content.slice(0, lineStart).split("\n");
+		// The text after the last line break is empty: the opener's own line is not part of the comment.
+		lines.pop();
+		let end = lines[0].length + 1;
+		for (const line of lines.slice(1)) {
+			if (!/^[ \t]*(?:\*.*)?\r?$/.test(line)) {
+				break;
+			}
+			end += line.length + 1;
 		}
+		return [content.slice(0, end)];
 	}
 	return closed;
 }
