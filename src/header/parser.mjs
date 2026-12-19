@@ -94,7 +94,19 @@ function matchHeaderSegment(content, syntax) {
 	// everything in between is deleted on replace. Trim the styled space off so we stop
 	// at the header's own terminator.
 	const blockEnd = escapeRegex((syntax.blockEnd || " */").trim());
-	return content.match(new RegExp(`^/\\*[\\s\\S]*?${blockEnd}(?:\\r?\\n)*`));
+	const closed = content.match(new RegExp(`^/\\*[\\s\\S]*?${blockEnd}(?:\\r?\\n)*`));
+	// A comment whose first `*/` lies past a blank line and another `/*` at the start of a line
+	// never closed: that `*/` belongs to the next comment. The unclosed comment ends where the
+	// next one opens, but only when every line of it reads as a line of a block comment (blank,
+	// or starting with `*`), so code between it and the next comment is never taken for header.
+	const unclosed = content.match(/^\/\*[\s\S]*?\r?\n(?:[ \t]*\r?\n)+(?=[ \t]*\/\*)/);
+	if (unclosed !== null && (closed === null || unclosed[0].length < closed[0].replace(/(?:\r?\n)+$/, "").length)) {
+		const lines = unclosed[0].split("\n").slice(1);
+		if (lines.every((line) => /^[ \t]*(?:\*.*)?\r?$/.test(line))) {
+			return unclosed;
+		}
+	}
+	return closed;
 }
 
 /**
