@@ -436,10 +436,9 @@ export async function fixHeaders(options = {}) {
 		// A declaration carrying tsc's copy of its source's header is restamped for the path it
 		// ships at (see declarationCopySkipReason); rewriteDeclarationCopies: false skips it instead.
 		const declarationCopy = rewriteDeclarationCopies && declarationCopySkipReason(restoredContent, filePath) !== null;
-		const contentSkipReason = declarationCopy
-			? null
-			: (getContentSkipReason(filePath, restoredContent, detectorOptions) ??
-				getUnclosedCommentSkipReason(original, filePath, detectorOptions));
+		const contentSkipReason =
+			(declarationCopy ? null : getContentSkipReason(filePath, restoredContent, detectorOptions)) ??
+			getUnclosedCommentSkipReason(original, filePath, detectorOptions);
 		if (contentSkipReason !== null) {
 			skipped.push({ file: relativePath, reason: contentSkipReason });
 			continue;

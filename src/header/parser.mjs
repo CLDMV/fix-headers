@@ -522,7 +522,12 @@ function findUnclosedHeader(content, filePath, syntaxOptions) {
 			if (closer !== -1) {
 				const closerLine = body.slice(body.lastIndexOf("\n", closer) + 1).split("\n")[0];
 				const opens = body.slice(offset, closer).includes("/*");
-				if (!opens && (isCommentStyleLine(closerLine) || (/\*\/[ \t]*\r?$/.test(closerLine) && !closerLine.includes("/*")))) {
+				const before = closerLine.slice(0, closerLine.indexOf("*/"));
+				const after = closerLine.slice(closerLine.indexOf("*/") + 2);
+				// The closer closes the comment when it starts its line, or follows text with no quote or `//`
+				// before it and a space or the line's end after it; a closer between quotes belongs to code.
+				const closes = /^[ \t]*\**$/.test(before) || (!/['"`]|\/\//.test(before) && /^(?:[ \t].*)?\r?$/.test(after));
+				if (!opens && !closerLine.includes("/*") && (isCommentStyleLine(closerLine) || closes)) {
 					return null;
 				}
 			}
@@ -541,24 +546,49 @@ function findUnclosedHeader(content, filePath, syntaxOptions) {
 }
 
 /**
- * Returns the content with the closer a file header lacks written after it (see
- * {@link findUnclosedHeader}), so the rest of the parser reads a closed header. A file with no
- * unclosed header is returned as it is.
+ * Reads the run of file headers at the top of a file and closes each one that never closed (see
+ * {@link findUnclosedHeader}) by writing the closer it lacks after its last comment line, so the
+ * rest of the parser reads closed headers. A file with no unclosed header is returned as it is.
  * @param {string} content - File content.
  * @param {string} filePath - File path used for syntax selection.
  * @param {object} syntaxOptions - Syntax resolution options.
- * @returns {string} The content with the header closed.
+ * @returns {{content: string, inserts: Array<{at: number, length: number}>, undecided: boolean}} The content with the
+ * headers closed, where each closer was written (positions in the closed content) and its length, and whether an
+ * unclosed comment was found that cannot be told from code (the file is then left as it is).
  */
-function closeUnclosedHeader(content, filePath, syntaxOptions) {
-	const unclosed = findUnclosedHeader(content, filePath, syntaxOptions);
-	if (unclosed === null || "undecided" in unclosed) {
-		return content;
+function analyzeUnclosedHeaders(content, filePath, syntaxOptions) {
+	const syntax = getHeaderSyntaxForFile(filePath, syntaxOptions);
+	const closer = (syntax.blockEnd ?? " */").replace(/^[ \t]*/, " ");
+	/** @type {Array<{at: number, length: number}>} */
+	const inserts = [];
+	let out = content;
+	let position = 0;
+	for (let count = 0; count < 100; count++) {
+		const rest = out.slice(position);
+		const unclosed = findUnclosedHeader(rest, filePath, syntaxOptions);
+		if (unclosed !== null && "undecided" in unclosed) {
+			return { content, inserts: [], undecided: true };
+		}
+		if (unclosed !== null && !("undecided" in unclosed)) {
+			const text = `${closer}${unclosed.eol}`;
+			const at = position + unclosed.cut;
+			out = `${out.slice(0, at)}${text}${out.slice(at)}`;
+			inserts.push({ at, length: text.length });
+			position += unclosed.end + text.length;
+			continue;
+		}
+		const { prefix, body } = splitPreservedPrefix(filePath, rest, syntaxOptions);
+		const segment = matchHeaderSegment(body.split("\n").slice(0, DEFAULT_MAX_HEADER_SCAN_LINES).join("\n"), syntax);
+		if (!segment || !isFileHeader(segmentLines(segment[0], syntax))) {
+			break;
+		}
+		position += prefix.length + segment[0].length;
 	}
-	return `${content.slice(0, unclosed.cut)} */${unclosed.eol}${content.slice(unclosed.cut)}`;
+	return { content: out, inserts, undecided: false };
 }
 
 /**
- * Why a file is left as it is: its first comment never closed and its lines do not say whether
+ * Why a file is left as it is: a comment at its top never closed and its lines do not say whether
  * it is a file header, so writing a header could not be done without a second opener or lost text.
  * @param {string} content - File content.
  * @param {string} [filePath=""] - File path used for syntax selection.
@@ -566,9 +596,8 @@ function closeUnclosedHeader(content, filePath, syntaxOptions) {
  * @returns {string | null} The reason, or null when the file can be read.
  */
 export function getUnclosedCommentSkipReason(content, filePath = "", syntaxOptions = {}) {
-	const unclosed = findUnclosedHeader(restoreTopLines(content, filePath, syntaxOptions), filePath, syntaxOptions);
-	return unclosed !== null && "undecided" in unclosed
-		? "the comment at the top of the file never closes, so its header cannot be told apart from the code after it; close it by hand"
+	return analyzeUnclosedHeaders(restoreTopLines(content, filePath, syntaxOptions), filePath, syntaxOptions).undecided
+		? "a comment at the top of the file never closes, so its header cannot be told apart from the code after it; close it by hand"
 		: null;
 }
 
@@ -580,22 +609,38 @@ export function getUnclosedCommentSkipReason(content, filePath = "", syntaxOptio
  * @returns {{start: number, end: number} | null} Header location.
  */
 export function findProjectHeader(content, filePath = "", syntaxOptions = {}) {
+	const analyzed = analyzeUnclosedHeaders(content, filePath, syntaxOptions);
+	if (analyzed.undecided) {
+		return null;
+	}
+	const found = findClosedProjectHeader(analyzed.content, filePath, syntaxOptions);
+	if (found === null || analyzed.inserts.length === 0) {
+		return found;
+	}
+	// Positions in the file as it was: leave out the closers written before the header's end.
+	const written = analyzed.inserts.filter((insert) => insert.at < found.end).reduce((sum, insert) => sum + insert.length, 0);
+	return { start: found.start, end: found.end - written };
+}
+
+/**
+ * Finds the first top-level project header block in content whose comments are all closed.
+ * @param {string} content - File content.
+ * @param {string} filePath - File path used for syntax selection.
+ * @param {object} syntaxOptions - Syntax resolution options.
+ * @returns {{start: number, end: number} | null} Header location.
+ */
+function findClosedProjectHeader(content, filePath, syntaxOptions) {
 	const { prefix, body } = splitPreservedPrefix(filePath, content, syntaxOptions);
 	const scanLines = body.split("\n").slice(0, DEFAULT_MAX_HEADER_SCAN_LINES).join("\n");
 	const syntax = getHeaderSyntaxForFile(filePath, syntaxOptions);
-	const unclosed = findUnclosedHeader(content, filePath, syntaxOptions);
-	if (unclosed !== null && "undecided" in unclosed) {
-		return null;
-	}
-	const match = unclosed === null ? matchHeaderSegment(scanLines, syntax) : [""];
+	const match = matchHeaderSegment(scanLines, syntax);
 
 	if (!match) {
 		return null;
 	}
 
-	// An unclosed header is the first file header of the run, and ends where its blank lines do.
-	let offset = unclosed === null || "undecided" in unclosed ? 0 : unclosed.end - prefix.length;
-	let end = offset;
+	let offset = 0;
+	let end = 0;
 	while (true) {
 		const remaining = scanLines.slice(offset);
 		const segment = matchHeaderSegment(remaining, syntax);
@@ -642,10 +687,11 @@ export function findProjectHeader(content, filePath = "", syntaxOptions = {}) {
  */
 export function replaceOrInsertHeader(original, newHeader, filePath = "", syntaxOptions = {}) {
 	// A header an earlier version wrote above lines that must come first goes back below them.
-	if (getUnclosedCommentSkipReason(original, filePath, syntaxOptions) !== null) {
+	const analyzed = analyzeUnclosedHeaders(original, filePath, syntaxOptions);
+	if (analyzed.undecided) {
 		return { nextContent: original, changed: false, header: "", written: "", extraCopyrights: [] };
 	}
-	const content = restoreTopLines(closeUnclosedHeader(original, filePath, syntaxOptions), filePath, syntaxOptions);
+	const content = restoreTopLines(analyzed.content, filePath, syntaxOptions);
 	const existing = findProjectHeader(content, filePath, syntaxOptions);
 	const syntax = getHeaderSyntaxForFile(filePath, syntaxOptions);
 	// A line-comment header needs one blank line after it, or the comment that follows would read as part of it.
@@ -715,7 +761,7 @@ export function replaceOrInsertHeader(original, newHeader, filePath = "", syntax
 export function extractHeaderlessBody(original, filePath = "", syntaxOptions = {}) {
 	// Read a file an earlier version left with its header above lines that must come first as
 	// it reads once repaired, so the repair is not a content edit.
-	const content = restoreTopLines(closeUnclosedHeader(original, filePath, syntaxOptions), filePath, syntaxOptions);
+	const content = restoreTopLines(analyzeUnclosedHeaders(original, filePath, syntaxOptions).content, filePath, syntaxOptions);
 	const existing = findProjectHeader(content, filePath, syntaxOptions);
 	if (existing) {
 		// Non-field text in the header counts as content, read as if it sat in its own block

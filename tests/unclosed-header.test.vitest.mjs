@@ -156,6 +156,27 @@ describe("a header with no closing */ (#249)", () => {
 		expect(replaceOrInsertHeader("/**\n *\t@Project: x\n *\n", NEXT, "/r/a.mjs").nextContent).toBe(`${NEXT}\n`);
 	});
 
+	it("leaves a closed header whose closer line has code after it as closed", () => {
+		for (const closerLine of ["*/ code();", "**/ code();", " license */ code();"]) {
+			const content = `/**\n * @Project: z\n${closerLine}\n`;
+			const { nextContent } = replaceOrInsertHeader(content, NEXT, "/r/a.mjs");
+			expect(nextContent.match(/\*\//g).length).toBe(nextContent.match(/\/\*/g).length);
+			expect(nextContent).toContain("code();");
+			expect(replaceOrInsertHeader(nextContent, NEXT, "/r/a.mjs").changed).toBe(false);
+		}
+	});
+
+	it("closes a second header-like comment that never closed, keeping a string holding the closer as code", () => {
+		const first = "/*\n * @Project: z\ntext\n */\n";
+		const closed = replaceOrInsertHeader(`${first}/*\n *\t@Filename: f\n\ncode();\n`, NEXT, "/r/a.mjs").nextContent;
+		expect(closed.match(/\*\//g).length).toBe(closed.match(/\/\*/g).length);
+		expect(closed).toContain("code();");
+		const content = `${first}/*\n *\t@Filename: f\n\nconst s = "*/";\n`;
+		const result = replaceOrInsertHeader(content, NEXT, "/r/a.mjs").nextContent;
+		expect(result).toContain('const s = "*/";\n');
+		expect(replaceOrInsertHeader(result, NEXT, "/r/a.mjs").changed).toBe(false);
+	});
+
 	it("leaves a closed header whose last line is text ending in the closer as closed", () => {
 		for (const content of [
 			"/**\n * @Project: x\nsome prose */\ncode();\n",
@@ -198,6 +219,20 @@ describe("a header with no closing */ (#249)", () => {
 			const fixed = await readFile(join(workspace, "src", "b.mjs"), "utf8");
 			expect(fixed.split("/**").length - 1).toBe(2);
 			expect(fixed.split("*/").length - 1).toBe(2);
+		} finally {
+			await cleanupWorkspace(workspace);
+		}
+	});
+
+	it("reports an undecidable comment in a declaration file too", async () => {
+		const workspace = await createWorkspace("unclosed-header-declaration");
+		try {
+			await writeWorkspaceFile(join(workspace, "package.json"), JSON.stringify({ name: "unclosed" }, null, 2));
+			const content = "/**\n *\t@Filename: a.mts\n/* x */ code();\n";
+			await writeWorkspaceFile(join(workspace, "src", "a.d.mts"), content);
+			const result = await fixHeaders({ cwd: workspace, input: "src", authorName: "A", authorEmail: "a@example.com" });
+			expect(result.skipped.map((entry) => entry.reason)).toEqual([expect.stringMatching(/never closes/)]);
+			expect(await readFile(join(workspace, "src", "a.d.mts"), "utf8")).toBe(content);
 		} finally {
 			await cleanupWorkspace(workspace);
 		}
