@@ -454,6 +454,16 @@ function isCommentStyleLine(line, indent = null) {
 }
 
 /**
+ * Whether a line looks like code rather than comment text: it ends in `;`, `{` or `}` (ignoring a comment after it),
+ * or it is a `//` comment.
+ * @param {string} line - One line of text.
+ * @returns {boolean} Whether it looks like code.
+ */
+function looksLikeCode(line) {
+	return /^[ \t]*\/\//.test(line) || /[;{}]\s*$/.test(line.replace(/\s*(?:\/\*.*|\/\/.*)$/, ""));
+}
+
+/**
  * Finds a file header that never closed. A block comment whose first `*` followed by `/` comes
  * after a line that is not a comment line (code, or another comment opening at the start of a
  * line) did not close: that closer belongs to something after it, and block comments do not
@@ -487,6 +497,9 @@ function findUnclosedHeader(content, filePath, syntaxOptions) {
 	if (closer !== -1 && closer < lines[0].length) {
 		return null;
 	}
+	// A header after blank lines or an indent is left alone: writing a header above it would leave two.
+	const settle = (/** @type {{start: number, cut: number, end: number, eol: string}} */ header) =>
+		lead[0].length > 0 ? { undecided: /** @type {const} */ (true) } : header;
 	let offset = lines[0].length + 1;
 	let lastText = offset;
 	let indent = null;
@@ -546,18 +559,18 @@ function findUnclosedHeader(content, filePath, syntaxOptions) {
 		}
 		const header = unclosed();
 		if (header === null) {
-			return closer === -1 && !/^[ \t]*\/\*/.test(line) ? null : { undecided: true };
+			return { undecided: true };
 		}
 		// The line the header ends at is read as code. A line that could be comment text (an indented `*` line, or
-		// a line that does not look like code, with a `;`, a closing `{` or `}`, or a leading `//`) leaves the file as it is.
-		const opener = /^[ \t]*\/\*/.test(line);
-		return opener || (!/^[ \t]+\*/.test(line) && /;|[{}][ \t]*\r?$|^[ \t]*\/\//.test(line)) ? header : { undecided: true };
+		// a line that does not look like code) leaves the file as it is.
+		return /^[ \t]*\/\*/.test(line) || (!/^[ \t]+\*/.test(line) && looksLikeCode(line)) ? settle(header) : { undecided: true };
 	}
-	// A header that runs past the scan window cannot be told from code beyond it.
-	if (closer === -1 && body.split("\n").length > lines.length) {
-		return unclosed() === null ? null : { undecided: true };
+	// A header that runs past the scan window cannot be told from code beyond it; one that ends the file is closed there.
+	if (closer === -1) {
+		const header = unclosed();
+		return header === null || body.split("\n").length > lines.length ? { undecided: true } : settle(header);
 	}
-	return closer === -1 ? unclosed() : null;
+	return null;
 }
 
 /**

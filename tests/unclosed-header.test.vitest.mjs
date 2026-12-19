@@ -268,17 +268,28 @@ describe("a header with no closing */ (#249)", () => {
 		}
 	});
 
-	it("closes an unclosed header that does not sit at byte 0", () => {
-		for (const lead of ["\n", "\n\n", "#!/usr/bin/env node\n\n", " "]) {
+	it("leaves an unclosed header alone when blank lines, an indent or a shebang gap come before it", () => {
+		for (const lead of ["\n", "\n\n", "#!/usr/bin/env node\n\n", " ", "\t"]) {
 			const content = `${lead}${UNCLOSED}\n${BLOCK}`;
-			const { nextContent } = replaceOrInsertHeader(content, NEXT, "/r/a.mjs");
-			expect(nextContent.match(/\*\//g).length).toBe(nextContent.match(/\/\*/g).length);
-			expect(nextContent).toContain(BLOCK);
+			expect(getUnclosedCommentSkipReason(content, "/r/a.mjs")).toMatch(/never closes/);
+			expect(replaceOrInsertHeader(content, NEXT, "/r/a.mjs").nextContent).toBe(content);
 		}
-		const lone = "\n/**\n *\t@Project: x\n *\t@Copyright: c\nconst a = 1;\n";
-		const { nextContent } = replaceOrInsertHeader(lone, NEXT, "/r/a.mjs");
-		expect(nextContent.match(/\*\//g).length).toBe(nextContent.match(/\/\*/g).length);
-		expect(nextContent).toContain("const a = 1;\n");
+		const closed = `\n${NEXT}\n\ncode();\n`;
+		expect(getUnclosedCommentSkipReason(closed, "/r/a.mjs")).toBeNull();
+	});
+
+	it("leaves a comment that never closes anywhere alone unless it is a header ending where code starts", () => {
+		for (const content of [
+			"/*\n* @Project: x\n\nconst a = 1;\n",
+			"/**\nDesc here\n * @Project: x\n\nfoo();\n",
+			"/*\n * MIT license\n\nconst a = 1;\n",
+			"/**\n * @Project: x\nCopyright 2020 Foo; all rights reserved.\n\nfoo();\n"
+		]) {
+			expect(getUnclosedCommentSkipReason(content, "/r/a.mjs")).toMatch(/never closes/);
+			expect(replaceOrInsertHeader(content, NEXT, "/r/a.mjs").nextContent).toBe(content);
+		}
+		const header = "/**\n * @Project: x\n\nfoo(); /* trailing */\n";
+		expect(getUnclosedCommentSkipReason(header, "/r/a.mjs")).toBeNull();
 	});
 
 	it("repairs an unclosed header up to the scan window and skips one that runs past it", () => {
