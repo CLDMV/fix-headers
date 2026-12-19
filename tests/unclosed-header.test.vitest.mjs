@@ -13,8 +13,12 @@
  *
  */
 
+import { join } from "node:path";
+import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import { findProjectHeader, replaceOrInsertHeader } from "../src/header/parser.mjs";
+import { fixHeaders } from "../src/core/fix-headers.mjs";
+import { findProjectHeader, getUnclosedCommentSkipReason, replaceOrInsertHeader } from "../src/header/parser.mjs";
+import { cleanupWorkspace, createWorkspace, writeWorkspaceFile } from "./helpers/workspace.mjs";
 
 /**
  * @fileoverview A file header that never closes, followed by a comment block of its own, gets
@@ -122,7 +126,7 @@ describe("a header with no closing */ (#249)", () => {
 		expect(findProjectHeader(content, "/r/a.mjs")).toEqual({ start: 0, end: content.indexOf("code();") });
 	});
 
-	it("works for CSS and PHP block headers", () => {
+	it("works for CSS block headers", () => {
 		const css = replaceOrInsertHeader(
 			"/*\n *\t@Project: x\n *\n\n/* c */\na{color:red}\n",
 			"/*\n *\t@Project: y\n */",
@@ -145,9 +149,81 @@ describe("a header with no closing */ (#249)", () => {
 		expect(nextContent).toBe(`${NEXT}\n\n\n/* weird\n *\t@Copyright: c\n */\ncode();\n`);
 	});
 
-	it("still leaves an unclosed comment with no later opener alone", () => {
+	it("closes an unclosed header that has no closer and no later comment", () => {
 		const content = "/**\n *\t@Project: x\n\ncode();\n";
-		expect(findProjectHeader(content, "/r/a.mjs")).toBeNull();
+		expect(findProjectHeader(content, "/r/a.mjs")).toEqual({ start: 0, end: content.indexOf("code();") });
+		expect(replaceOrInsertHeader(content, NEXT, "/r/a.mjs").nextContent).toBe(`${NEXT}\n\n\ncode();\n`);
+		expect(replaceOrInsertHeader("/**\n *\t@Project: x\n *\n", NEXT, "/r/a.mjs").nextContent).toBe(`${NEXT}\n`);
+	});
+
+	it("leaves a closed header whose last line is text ending in the closer as closed", () => {
+		for (const content of [
+			"/**\n * @Project: x\nsome prose */\ncode();\n",
+			"/**\n * @Project: x\n * notes\nmore notes */\ncode();\n",
+			"/**\r\n * @Project: x\r\nsome prose */\r\ncode();\r\n"
+		]) {
+			expect(findProjectHeader(content, "/r/a.mjs")).toEqual({ start: 0, end: content.indexOf("code();") });
+			const { nextContent } = replaceOrInsertHeader(content, NEXT, "/r/a.mjs");
+			expect(nextContent.match(/\*\//g).length).toBe(nextContent.match(/\/\*/g).length);
+			expect(nextContent).toContain("prose */".replace("prose */", content.includes("notes") ? "more notes" : "some prose"));
+		}
+	});
+
+	it("leaves a file alone when its first comment never closed and no header can be told from it", () => {
+		const shapes = [
+			"/**\nCopyright foo\n * @Project: x\n\nconst s = '*/';\nh();\n",
+			"/*\nMIT License\n\n/**\n * @Project: x\n */\ncode();\n",
+			"/* TODO\n/* @Project: x\n *\t@Copyright: c\n */\ncode();\n"
+		];
+		for (const content of shapes) {
+			expect(getUnclosedCommentSkipReason(content, "/r/a.mjs")).toMatch(/never closes/);
+			const result = replaceOrInsertHeader(content, NEXT, "/r/a.mjs");
+			expect(result.changed).toBe(false);
+			expect(result.nextContent).toBe(content);
+			expect(findProjectHeader(content, "/r/a.mjs")).toBeNull();
+		}
+		expect(getUnclosedCommentSkipReason(`${UNCLOSED}\n${BLOCK}`, "/r/a.mjs")).toBeNull();
+	});
+
+	it("skips such a file in a run, reports why, and leaves the file as it was", async () => {
+		const workspace = await createWorkspace("unclosed-header-skip");
+		try {
+			await writeWorkspaceFile(join(workspace, "package.json"), JSON.stringify({ name: "unclosed" }, null, 2));
+			const content = "/*\nMIT License\n\n/**\n * @Project: x\n */\ncode();\n";
+			await writeWorkspaceFile(join(workspace, "src", "a.mjs"), content);
+			await writeWorkspaceFile(join(workspace, "src", "b.mjs"), `${UNCLOSED}\n${BLOCK}`);
+			const result = await fixHeaders({ cwd: workspace, input: "src", authorName: "A", authorEmail: "a@example.com" });
+			expect(result.skipped).toEqual([{ file: join("src", "a.mjs"), reason: expect.stringMatching(/never closes/) }]);
+			expect(await readFile(join(workspace, "src", "a.mjs"), "utf8")).toBe(content);
+			const fixed = await readFile(join(workspace, "src", "b.mjs"), "utf8");
+			expect(fixed.split("/**").length - 1).toBe(2);
+			expect(fixed.split("*/").length - 1).toBe(2);
+		} finally {
+			await cleanupWorkspace(workspace);
+		}
+	});
+
+	it("reads indented * code after an unclosed header as code when the header is indented differently", () => {
+		const css = "/*\n *\t@Project: x\n\n  * { margin: 0 }\n/* c */\na{color:red}\n";
+		const { nextContent } = replaceOrInsertHeader(css, "/*\n *\t@Project: y\n */", "/r/a.css");
+		expect(nextContent).toBe("/*\n *\t@Project: y\n */\n\n\n  * { margin: 0 }\n/* c */\na{color:red}\n");
+	});
+
+	it("handles BOM, shebang, PHP and JSONC prefixes", () => {
+		const cases = [
+			["\uFEFF", "/r/a.mjs"],
+			["#!/usr/bin/env node\n", "/r/a.mjs"],
+			["<?php\n", "/r/a.php"],
+			["", "/r/a.jsonc"]
+		];
+		for (const [lead, file] of cases) {
+			const content = `${lead}${UNCLOSED}\n${BLOCK}`;
+			const { nextContent } = replaceOrInsertHeader(content, NEXT, file);
+			expect(nextContent.startsWith(lead)).toBe(true);
+			expect(nextContent).toContain(BLOCK);
+			expect(nextContent.split("/**").length - 1).toBe(2);
+			expect(replaceOrInsertHeader(nextContent, NEXT, file).changed).toBe(false);
+		}
 	});
 
 	it("does not treat a /* inside a closed header as an unclosed one", () => {

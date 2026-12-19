@@ -32,7 +32,13 @@ import {
 } from "../header/dates.mjs";
 import { buildHeader } from "../header/template.mjs";
 import { compareHeaderFields } from "../header/fields.mjs";
-import { extractHeaderlessBody, findProjectHeader, replaceOrInsertHeader, restoreTopLines } from "../header/parser.mjs";
+import {
+	extractHeaderlessBody,
+	findProjectHeader,
+	getUnclosedCommentSkipReason,
+	replaceOrInsertHeader,
+	restoreTopLines
+} from "../header/parser.mjs";
 import { createUnifiedDiff } from "../utils/diff.mjs";
 import { readFileDates } from "../utils/fs.mjs";
 import { getGitCreationDate, getGitLastModifiedDate, readGitHeadFile } from "../utils/git.mjs";
@@ -430,7 +436,10 @@ export async function fixHeaders(options = {}) {
 		// A declaration carrying tsc's copy of its source's header is restamped for the path it
 		// ships at (see declarationCopySkipReason); rewriteDeclarationCopies: false skips it instead.
 		const declarationCopy = rewriteDeclarationCopies && declarationCopySkipReason(restoredContent, filePath) !== null;
-		const contentSkipReason = declarationCopy ? null : getContentSkipReason(filePath, restoredContent, detectorOptions);
+		const contentSkipReason = declarationCopy
+			? null
+			: (getContentSkipReason(filePath, restoredContent, detectorOptions) ??
+				getUnclosedCommentSkipReason(original, filePath, detectorOptions));
 		if (contentSkipReason !== null) {
 			skipped.push({ file: relativePath, reason: contentSkipReason });
 			continue;
