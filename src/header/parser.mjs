@@ -472,11 +472,15 @@ function findUnclosedHeader(content, filePath, syntaxOptions) {
 	if (syntax.kind !== "block") {
 		return null;
 	}
-	const { prefix, body } = splitPreservedPrefix(filePath, content, syntaxOptions);
-	const scan = body.split("\n").slice(0, DEFAULT_MAX_HEADER_SCAN_LINES).join("\n");
-	if (!scan.startsWith("/*")) {
+	const split = splitPreservedPrefix(filePath, content, syntaxOptions);
+	// Blank lines and an indent may come before the comment's opener; they stay where they are.
+	const lead = /^(?:[ \t]*\r?\n)*[ \t]*(?=\/\*)/.exec(split.body);
+	if (lead === null) {
 		return null;
 	}
+	const prefix = { length: split.prefix.length + lead[0].length };
+	const body = split.body.slice(lead[0].length);
+	const scan = body.split("\n").slice(0, DEFAULT_MAX_HEADER_SCAN_LINES).join("\n");
 	const lines = scan.split("\n");
 	// The closer is looked for in the whole file: a comment longer than the scan window is closed, not unclosed.
 	const closer = body.indexOf("*/", 2);
@@ -545,9 +549,9 @@ function findUnclosedHeader(content, filePath, syntaxOptions) {
 			return closer === -1 && !/^[ \t]*\/\*/.test(line) ? null : { undecided: true };
 		}
 		// The line the header ends at is read as code. A line that could be comment text (an indented `*` line, or
-		// a line with none of the characters code has) leaves the file as it is.
+		// a line that does not look like code, with a `;`, a closing `{` or `}`, or a leading `//`) leaves the file as it is.
 		const opener = /^[ \t]*\/\*/.test(line);
-		return opener || (!/^[ \t]+\*/.test(line) && /[;{}()=<>[\]]|^[ \t]*\/\//.test(line)) ? header : { undecided: true };
+		return opener || (!/^[ \t]+\*/.test(line) && /;|[{}][ \t]*\r?$|^[ \t]*\/\//.test(line)) ? header : { undecided: true };
 	}
 	// A header that runs past the scan window cannot be told from code beyond it.
 	if (closer === -1 && body.split("\n").length > lines.length) {

@@ -243,6 +243,7 @@ describe("a header with no closing */ (#249)", () => {
 			"/*\n *\t@Project: x\n\n  * { margin: 0 }\n/* c */\na{color:red}\n",
 			"/**\n *\t@Project: x\n *\n\t*\tmixed tab\n\nfoo();\n/** d */\n",
 			"/**\n *\t@Project: x\ntext no star\n/** doc */\nfoo();\n",
+			"/**\n *\t@Project: x\n Copyright (c) 2020 Foo\n * more\nconst a = 1;\n",
 			`/**\n *\t@Project: x\n${" * line\n".repeat(250)}`
 		];
 		for (const content of shapes) {
@@ -265,6 +266,25 @@ describe("a header with no closing */ (#249)", () => {
 			expect(getUnclosedCommentSkipReason(content, "/r/a.mjs")).toMatch(/never closes/);
 			expect(replaceOrInsertHeader(content, NEXT, "/r/a.mjs").nextContent).toBe(content);
 		}
+	});
+
+	it("closes an unclosed header that does not sit at byte 0", () => {
+		for (const lead of ["\n", "\n\n", "#!/usr/bin/env node\n\n", " "]) {
+			const content = `${lead}${UNCLOSED}\n${BLOCK}`;
+			const { nextContent } = replaceOrInsertHeader(content, NEXT, "/r/a.mjs");
+			expect(nextContent.match(/\*\//g).length).toBe(nextContent.match(/\/\*/g).length);
+			expect(nextContent).toContain(BLOCK);
+		}
+		const lone = "\n/**\n *\t@Project: x\n *\t@Copyright: c\nconst a = 1;\n";
+		const { nextContent } = replaceOrInsertHeader(lone, NEXT, "/r/a.mjs");
+		expect(nextContent.match(/\*\//g).length).toBe(nextContent.match(/\/\*/g).length);
+		expect(nextContent).toContain("const a = 1;\n");
+	});
+
+	it("repairs an unclosed header up to the scan window and skips one that runs past it", () => {
+		const header = (lines) => `/**\n *\t@Project: x\n${" * line\n".repeat(lines)}`;
+		expect(getUnclosedCommentSkipReason(header(150), "/r/a.mjs")).toBeNull();
+		expect(getUnclosedCommentSkipReason(header(250), "/r/a.mjs")).toMatch(/never closes/);
 	});
 
 	it("handles BOM, shebang, PHP and JSONC prefixes", () => {
