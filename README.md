@@ -183,10 +183,10 @@ Important options:
 - `marker?: string | null` - the reported `marker` for every file
 - `authorName?: string`
 - `authorEmail?: string`
-- `company?: string` - appends to `@Author` as `Name <Company>`
+- `company?: string | { name?, source?, signers? }` - the company appended to `@Author` as `Name <Company>`. A string is shorthand for `{ name: "<string>", source: "config" }`. See [Author company](#-author-company) for the object form, `source`, `signers` and how a contributor sets their own
 - `forceAuthorUpdate?: boolean` - replace an existing `@Author`/`@Email` with the detected (or overridden) identity. Off by default: `@Author` is the file's original author, and an existing value is never changed; a missing one is filled in. See [Author and last modified](#-author-and-last-modified)
 - `forceLastModifiedAuthorUpdate?: boolean` - write the detected (or overridden) identity as `@Last modified by` on every file, whether its content was edited or not, and update files whose only difference is that identity. Off by default, and not needed for normal use: `@Last modified by` already becomes the run's identity on every file whose content was edited. See [Author and last modified](#-author-and-last-modified)
-- `useGpgSignerAuthor?: boolean` - take the detected `@Author` name from the user ID of the OpenPGP key git signs commits with (`user.signingkey`, read through `gpg.openpgp.program` / `gpg.program` / `gpg`; the first user ID that is not revoked or expired). The OpenPGP UID comment is dropped, so `Nate Corcoran (2023 PC) <nate@example.com>` becomes `Nate Corcoran` (with `company: "CLDMV"`: `Nate Corcoran <CLDMV>`). It describes whoever runs the tool, whatever the last commit is — a squash merge made by GitHub or a bot has no locally verifiable signer. With no readable OpenPGP signing key (none configured, `gpg.format` is `ssh`/`x509`, or gpg is unavailable) it falls back to the last commit's signer (`%GS`), then `git config user.name`, then the last commit's author
+- `useGpgSignerAuthor?: boolean` - take the detected `@Author` name from the user ID of the OpenPGP key git signs commits with (`user.signingkey`, read through `gpg.openpgp.program` / `gpg.program` / `gpg`; the first user ID that is not revoked or expired). The OpenPGP UID comment is dropped from the name, so `Jane Doe (2023 PC) <jane@example.com>` becomes `Jane Doe`. The configured `company` is applied only to a name resolved from the signing key (see [Author company](#-author-company)); the fallback identities below get the bare name. It describes whoever runs the tool, whatever the last commit is — a squash merge made by GitHub or a bot has no locally verifiable signer. With no readable OpenPGP signing key (none configured, `gpg.format` is `ssh`/`x509`, or gpg is unavailable) it falls back to the last commit's signer (`%GS`), then `git config user.name`, then the last commit's author
 - `companyName?: string` - the `@Copyright` holder for every file, instead of the one the project's manifests provide. There is no built-in default: unset, the holder comes from the manifests, and with none it is left out of the line (see [Copyright holder](#-copyright-holder))
 - `copyrightStartYear?: number` - the `@Copyright` start year for every file. Unset (the default): each file's start year is the year of its own `@Date`, see [Copyright years](#-copyright-years)
 - `spacing?: number` - empty comment lines just inside the header's opening and just before its closing. Default `1`, see [Header layout](#-header-layout)
@@ -311,6 +311,36 @@ repo/
 To support another ecosystem, add a module to `src/drivers/` that exports a `driver` with `id`, `languages` (the file-type detector ids native to it), `manifests` (filenames that claim a folder, in reading order), `detect(dirPath)` (returns `detectManifests(dirPath, manifests)` from `src/drivers/shared.mjs`) and `read(detection)` (returns `{ name, company }`, each `undefined` when the manifest has none), then add it to `MANIFEST_DRIVERS` in `src/drivers/index.mjs` at its place in the fixed order.
 
 ---
+
+## 🏢 Author company
+
+`company` adds a tag to the `@Author` line: `Jane Doe <Example Corp>`. It is a string, or an object `{ name?, source?, signers? }`. A string is shorthand for `{ name: "<string>", source: "config" }`.
+
+With `useGpgSignerAuthor` on, the config's company is applied only when the author name was resolved from the OpenPGP signing key. A name from a fallback (the last commit's signer `%GS`, `git config user.name`, the last commit's author) never gets a company from the repository config, so an outside contributor without the organisation's key is not tagged with the organisation. `source` says where the company comes from for a signing-key name:
+
+- `config` (default): `name`, or no company when `name` is unset
+- `comment`: the key's user ID comment (`Jane Doe (Example Corp) <jane@example.com>` gives `Example Corp`), or no company when it has none
+- `comment-first`: the comment, else `name`
+- `config-first`: `name`, else the comment
+- `none`: never a company
+
+`signers` is an optional list of email globs (a single string is one glob; `*` any characters, `?` one character, case-insensitive), for example `["*@example.com"]`. When set, the config's company and source apply only to signing keys whose user ID email matches; any other signer is treated like a fallback name. An unknown `source` or a wrongly typed `company` throws a config error. In a config file a string `company` is shorthand for `{ name }` before configs are merged, so a config that extends one setting `company: "Example Org"` can add `signers` and keep the name, and the CLI `--company <name>` replaces only the name of a configured object. Company values from every source are cleaned: control characters and `<` `>` are removed and whitespace is collapsed, and `\(` `\)` in a user ID comment become `(` `)`.
+
+```json
+{ "useGpgSignerAuthor": true, "company": { "name": "Example Corp", "signers": ["*@example.com"] } }
+```
+
+With `useGpgSignerAuthor` off, no signing key is read: `name` is appended to the git identity as it always was (the `comment` and `none` sources give no company, and `signers` is ignored). An explicit `authorName` option is treated the same way, so it keeps the configured company.
+
+### Setting your own company
+
+Anyone running the tool can declare their own company, which replaces the repository's rules for their own name. The value is a company name, `none` (no company tag), or `comment` (the signing key's user ID comment, when the name came from the key). Three ways to set it:
+
+1. `git config --global fixheaders.company "Example Corp"`: the recommended permanent setting, used in every repository.
+2. `git config fixheaders.company "Example Corp"` inside a repository: for that repository only.
+3. `FIX_HEADERS_COMPANY="Example Corp" npm run fix:headers`: for a single run.
+
+Precedence is `FIX_HEADERS_COMPANY` (an empty value is ignored), then the repository's git config, then the global git config (then the system's), then the repository's `company` rules above, so a one-off or per-repository setting wins over the permanent one when used. The personal setting describes the person running the tool, so it applies to a name from their signing key or their `git config user.name`, and (with `useGpgSignerAuthor` off) to the detected git identity. It is never applied to a name taken from the last commit's signer or author, which may be someone else, nor to an explicit `authorName` option.
 
 ## 📜 Copyright holder
 
