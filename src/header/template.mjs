@@ -39,9 +39,11 @@ import { getHeaderSyntaxForFile, renderHeaderLines } from "./syntax.mjs";
  *  lastModifiedAt: {date: string, timestamp: number},
  *  copyrightStartYear: number,
  *  companyName?: string | null,
+ *  license?: string | null,
  *  currentYear: number
  * }} data - Header data. Without a `companyName` (null, undefined or blank), the `@Copyright`
- * line carries no holder: `Copyright (c) 2019-2026 All rights reserved.`
+ * line carries no holder: `Copyright (c) 2019-2026 All rights reserved.` A `license` string is written
+ * as an `@License:` line right after `@Copyright`.
  * @returns {string} Header block text.
  */
 export function buildHeader(data) {
@@ -65,6 +67,12 @@ export function buildHeader(data) {
 		"-----",
 		`@Copyright: Copyright (c) ${data.copyrightStartYear}-${data.currentYear} ${holder}All rights reserved.`
 	];
+
+	// A `license` string is written as the `@License:` line; an empty one (a bare `@License:` line kept from the file) stays bare.
+	if (typeof data.license === "string") {
+		const license = data.license.trim();
+		headerLines.push(license.length > 0 ? `@License: ${license}` : "@License:");
+	}
 
 	return renderHeaderLines(syntax, headerLines);
 }

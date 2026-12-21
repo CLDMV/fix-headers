@@ -103,7 +103,7 @@ function matchHeaderSegment(content, syntax) {
  * after the header's own is an additional copyright (see {@link replaceOrInsertHeader}).
  * @type {RegExp}
  */
-const MANAGED_TAG = /^@(Project|Filename|Date|Author|Email|Last modified by|Last modified time|Copyright):/;
+const MANAGED_TAG = /^@(Project|Filename|Date|Author|Email|Last modified by|Last modified time|Copyright|License):/;
 
 /**
  * Lead line fix-headers 2.2.3 wrote above a block it moved out of the header when that block
@@ -164,12 +164,12 @@ function segmentLines(segment, syntax) {
  * a field; `blank` when empty; and `text` otherwise. Text is never deleted, so a line that
  * wraps a field's value is text too.
  * @param {Array<{raw: string, text: string}>} lines - The comment's lines.
- * @param {{copyright: boolean}} state - Whether the header's own `@Copyright` line was seen, in
- * this comment or an earlier one of the same header; updated in place.
- * @returns {Array<"field" | "copyright" | "separator" | "blank" | "text">} One kind per line.
+ * @param {{copyright: boolean, license?: string}} state - Whether the header's own `@Copyright` line was seen, and the
+ * value of its first `@License` line, in this comment or an earlier one of the same header; updated in place.
+ * @returns {Array<"field" | "copyright" | "license" | "separator" | "blank" | "text">} One kind per line.
  */
 function classifyLines(lines, state) {
-	/** @type {Array<"field" | "copyright" | "separator" | "blank" | "text" | "dash">} */
+	/** @type {Array<"field" | "copyright" | "license" | "separator" | "blank" | "text" | "dash">} */
 	const kinds = lines.map((line) => {
 		const tag = line.text.match(MANAGED_TAG);
 		if (line.text === "") {
@@ -181,6 +181,16 @@ function classifyLines(lines, state) {
 			}
 			state.copyright = true;
 			return "field";
+		}
+		if (tag && tag[1] === "License") {
+			// A second `@License:` line with another value is a further license statement (dual
+			// licensing), kept like an additional copyright; an exact repeat is a duplicate.
+			const value = line.text.replace(MANAGED_TAG, "").trim();
+			if (state.license === undefined) {
+				state.license = value;
+				return "field";
+			}
+			return value === state.license ? "field" : "license";
 		}
 		if (tag) {
 			return "field";
@@ -197,7 +207,7 @@ function classifyLines(lines, state) {
 	const neighbour = (from, step) => {
 		for (let index = from + step; index >= 0 && index < kinds.length; index += step) {
 			if (kinds[index] !== "blank" && kinds[index] !== "dash") {
-				return kinds[index] === "copyright" ? "field" : kinds[index];
+				return kinds[index] === "copyright" || kinds[index] === "license" ? "field" : kinds[index];
 			}
 		}
 		return undefined;
@@ -227,7 +237,7 @@ export function splitHeaderText(headerText, filePath = "", syntaxOptions = {}) {
 	const lines = [];
 	/** @type {string[]} */
 	const copyrights = [];
-	const state = { copyright: false };
+	const state = { copyright: false, license: undefined };
 	let rest = headerText;
 	let segment = matchHeaderSegment(rest, syntax);
 	let firstSegment = true;
@@ -275,6 +285,65 @@ export function splitHeaderText(headerText, filePath = "", syntaxOptions = {}) {
 		}
 	}
 	return { foreign, copyrights };
+}
+
+/**
+ * Reads the value of a header field: the text after `@<label>:` on the first line of the header
+ * whose text, once the file's comment prefix is taken off (the way {@link classifyLines} reads
+ * it), starts with that tag. The tag inside other text is not a field.
+ * @param {string} headerText - The existing header block (every stacked segment).
+ * @param {string} label - Tag label without the `@` and the colon (`License`).
+ * @param {string} [filePath=""] - File path used for syntax selection.
+ * @param {Parameters<typeof findProjectHeader>[2]} [syntaxOptions={}] - Syntax resolution options.
+ * @returns {string | null} The trimmed value (an empty string for a bare tag), or null when the header has no such field.
+ */
+export function readHeaderField(headerText, label, filePath = "", syntaxOptions = {}) {
+	const syntax = getHeaderSyntaxForFile(filePath, syntaxOptions);
+	const pattern = new RegExp(`^@${escapeRegex(label)}:[ \\t]*(.*)$`);
+	// A line-comment segment ends in a line break; header text kept without its last one still reads.
+	let rest = syntax.kind === "line" && !headerText.endsWith("\n") ? `${headerText}\n` : headerText;
+	let segment = matchHeaderSegment(rest, syntax);
+	while (segment && segment[0].length > 0) {
+		for (const line of segmentLines(segment[0], syntax)) {
+			const match = pattern.exec(line.text);
+			if (match) {
+				return match[1].trim();
+			}
+		}
+		rest = rest.slice(segment[0].length);
+		segment = matchHeaderSegment(rest, syntax);
+	}
+	return null;
+}
+
+/**
+ * Reads the further `@License` values of a header: those of the `@License` lines after the first
+ * one that differ from its value (a dual-license statement). An exact repeat is a duplicate and
+ * is not listed.
+ * @param {string} headerText - The existing header block (every stacked segment).
+ * @param {string} [filePath=""] - File path used for syntax selection.
+ * @param {Parameters<typeof findProjectHeader>[2]} [syntaxOptions={}] - Syntax resolution options.
+ * @returns {string[]} The further license values, in order.
+ */
+function readFurtherLicenses(headerText, filePath = "", syntaxOptions = {}) {
+	const syntax = getHeaderSyntaxForFile(filePath, syntaxOptions);
+	/** @type {string[]} */
+	const licenses = [];
+	const state = { copyright: false, license: undefined };
+	let rest = headerText;
+	let segment = matchHeaderSegment(rest, syntax);
+	while (segment && segment[0].length > 0) {
+		const lines = segmentLines(segment[0], syntax);
+		const kinds = classifyLines(lines, state);
+		lines.forEach((line, index) => {
+			if (kinds[index] === "license") {
+				licenses.push(line.text.replace(MANAGED_TAG, "").trim());
+			}
+		});
+		rest = rest.slice(segment[0].length);
+		segment = matchHeaderSegment(rest, syntax);
+	}
+	return licenses;
 }
 
 /**
@@ -372,6 +441,39 @@ function insertCopyrights(header, values) {
 	}
 	const fieldPrefix = lines[at].slice(0, lines[at].indexOf("@"));
 	return [...lines.slice(0, at + 1), ...values.map((value) => `${fieldPrefix}@Copyright: ${value}`), ...lines.slice(at + 1)].join("\n");
+}
+
+/**
+ * Finds the `@License` field line of a generated header: the line whose text before `@License:`
+ * equals the text before `@Copyright:` on the header's own `@Copyright` line (which is written
+ * right before it), so a `@License:` inside another field's value does not count and a comment
+ * prefix of any shape, an `@` in it included, is matched.
+ * @param {string[]} lines - The lines of the generated header (or the header carrying extra copyrights).
+ * @returns {number} The index of the `@License` line, or -1.
+ */
+function findLicenseLine(lines) {
+	const copyright = lines.find((line) => line.includes("@Copyright:"));
+	if (copyright === undefined) {
+		return -1;
+	}
+	const prefix = copyright.slice(0, copyright.indexOf("@Copyright:")).trim();
+	return lines.findIndex((line) => line.includes("@License:") && line.slice(0, line.indexOf("@License:")).trim() === prefix);
+}
+
+/**
+ * Inserts further `@License` lines under the header's own `@License` line.
+ * @param {string} header - Header text with its own `@License` line.
+ * @param {string[]} values - Further license values, in order.
+ * @returns {string} The header carrying them (unchanged when it has no `@License` line).
+ */
+function insertLicenses(header, values) {
+	const lines = header.split("\n");
+	const own = findLicenseLine(lines);
+	if (values.length === 0 || own === -1) {
+		return header;
+	}
+	const fieldPrefix = lines[own].slice(0, lines[own].indexOf("@License:"));
+	return [...lines.slice(0, own + 1), ...values.map((value) => `${fieldPrefix}@License: ${value}`), ...lines.slice(own + 1)].join("\n");
 }
 
 /**
@@ -748,7 +850,7 @@ function findClosedProjectHeader(content, filePath, syntaxOptions) {
  * @param {string} original - Original file content.
  * @param {string} newHeader - Generated header text.
  * @param {string} [filePath=""] - File path used for syntax selection.
- * @param {{ language?: string, enabledDetectors?: string[], disabledDetectors?: string[], forcedDetectors?: string[], detectorSyntaxOverrides?: Record<string, { linePrefix?: string, lineSeparator?: string, blockStart?: string, blockLinePrefix?: string, blockEnd?: string }>, spacing?: number, margin?: number, strictHeaderBlock?: boolean }} [syntaxOptions={}] - Syntax resolution options.
+ * @param {{ language?: string, enabledDetectors?: string[], disabledDetectors?: string[], forcedDetectors?: string[], detectorSyntaxOverrides?: Record<string, { linePrefix?: string, lineSeparator?: string, blockStart?: string, blockLinePrefix?: string, blockEnd?: string }>, spacing?: number, margin?: number, strictHeaderBlock?: boolean, licenseWritten?: string }} [syntaxOptions={}] - Syntax resolution options (`licenseWritten`: the id the run writes the `@License` line from; a later line holding only that id is a repeat, and a block of only `@License:` lines below the header joins the header's own).
  * @returns {{nextContent: string, changed: boolean, header: string, written: string, extraCopyrights: string[]}} Updated
  * content result: `header` is the header block as written, `written` everything that took the old header's place (the
  * header and the block of text moved below it), and `extraCopyrights` the additional copyright values the header keeps.
@@ -787,6 +889,7 @@ export function replaceOrInsertHeader(original, newHeader, filePath = "", syntax
 
 	const region = content.slice(existing.start, existing.end);
 	const { foreign, copyrights } = splitHeaderText(region, filePath, syntaxOptions);
+	const licenses = readFurtherLicenses(region, filePath, syntaxOptions);
 	const ownCopyright = newHeader.split("\n").find((line) => line.includes("@Copyright:"));
 	const holders = new Set(
 		ownCopyright === undefined ? [] : [copyrightHolder(ownCopyright.slice(ownCopyright.indexOf("@Copyright:") + 11))]
@@ -805,10 +908,33 @@ export function replaceOrInsertHeader(original, newHeader, filePath = "", syntax
 	const eol = lineEnding(content.slice(existing.end)) ?? lineEnding(region) ?? "\n";
 	const gap = eol.repeat(margin + 1);
 	const strict = syntaxOptions.strictHeaderBlock !== false;
-	const fields = insertCopyrights(newHeader, extraCopyrights);
+	// Further `@License` values other than the one the new header carries are kept; repeats drop.
+	const headerLines = newHeader.split("\n");
+	const ownLicense = headerLines[findLicenseLine(headerLines)];
+	const ownValue = ownLicense === undefined ? undefined : ownLicense.slice(ownLicense.indexOf("@License:") + 9).trim();
+	// With the option on, the id the line was made from (`MIT`, `UNLICENSED`, `SEE LICENSE IN <file>`) is a repeat of it too.
+	const licenseId = typeof syntaxOptions.licenseWritten === "string" ? syntaxOptions.licenseWritten : null;
+	const seenLicenses = new Set(
+		ownValue === undefined
+			? []
+			: [ownValue, ...(licenseId === null ? [] : [licenseId, ...(/^UNLICEN[CS]ED$/.test(licenseId) ? ["UNLICENSED", "UNLICENCED"] : [])])]
+	);
+	// With the option on, a block directly below the header that holds only `@License:` lines (an
+	// earlier version moved them there as text) joins the header's own; its values are kept like any further license.
+	let after = content.slice(existing.end).replace(/^(?:\r?\n)+/, "");
+	while (licenseId !== null) {
+		const block = matchHeaderSegment(after, syntax);
+		const blockLines = block ? segmentLines(block[0], syntax).filter((line) => line.text !== "") : [];
+		if (!block || blockLines.length === 0 || !blockLines.every((line) => /^@License:/.test(line.text))) {
+			break;
+		}
+		licenses.push(...blockLines.map((line) => line.text.replace(MANAGED_TAG, "").trim()));
+		after = after.slice(block[0].length).replace(/^(?:\r?\n)+/, "");
+	}
+	const extraLicenses = licenses.filter((value) => !seenLicenses.has(value) && seenLicenses.add(value));
+	const fields = insertLicenses(insertCopyrights(newHeader, extraCopyrights), extraLicenses);
 	const header = withEol(foreign.length > 0 && !strict ? appendToHeader(fields, foreign, syntax) : fields, eol);
 	const moved = foreign.length > 0 && strict ? renderForeignBlock(foreign, syntax, eol) : "";
-	const after = content.slice(existing.end).replace(/^(?:\r?\n)+/, "");
 	const below = moved === "" ? after : `${moved}${after.trim() === "" ? eol : `${gap}${after}`}`;
 	const nextContent = `${content.slice(0, existing.start)}${below.trim() === "" ? `${header}${eol}` : `${header}${gap}${below}`}`;
 	// What took the old header's place: the header and the block moved below it.
