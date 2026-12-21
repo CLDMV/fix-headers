@@ -112,7 +112,9 @@
 		"vitest": "^5.1.2"
 	},
 	"dependencies": {
-		"ignore": "^7.0.14"
+		"ignore": "^7.0.14",
+		"spdx-expression-parse": "^5.0.0",
+		"spdx-license-ids": "^3.0.24"
 	},
 	"overrides": {
 		"esbuild": "$esbuild",

@@ -13,6 +13,8 @@
  *
  */
 
+import { readHeaderField } from "./parser.mjs";
+
 /**
  * @fileoverview Parses the individual fields back out of a rendered header block and
  * compares two header blocks field by field.
@@ -46,7 +48,7 @@ export const HEADER_FIELDS = Object.freeze([
  */
 
 /**
- * @typedef {{ field: HeaderFieldName, previous: string | null, detected: string | null }} HeaderFieldIssue
+ * @typedef {{ field: HeaderFieldName | "license", previous: string | null, detected: string | null }} HeaderFieldIssue
  */
 
 /**
@@ -154,15 +156,24 @@ export function parseHeaderFields(headerText) {
  * show up only when they actually change.
  * @param {string | null} previousHeader - Existing header text, or null when the file had none.
  * @param {string} nextHeader - Header text written by this run.
+ * @param {string} [filePath=""] - File path used for syntax selection.
+ * @param {Parameters<typeof readHeaderField>[3]} [syntaxOptions={}] - Syntax resolution options.
  * @returns {HeaderFieldIssue[]} One entry per differing field, in header order.
  */
-export function compareHeaderFields(previousHeader, nextHeader) {
+export function compareHeaderFields(previousHeader, nextHeader, filePath = "", syntaxOptions = {}) {
 	const previous = parseHeaderFields(previousHeader ?? "");
 	const detected = parseHeaderFields(nextHeader);
 
-	return HEADER_FIELDS.filter((field) => previous[field] !== detected[field]).map((field) => ({
+	const issues = HEADER_FIELDS.filter((field) => previous[field] !== detected[field]).map((field) => ({
 		field,
 		previous: previous[field],
 		detected: detected[field]
 	}));
+	// `@License` is optional (written only with the `license` option), so it is not one of the
+	// fields every header has: it is listed only when the two headers differ in it.
+	const previousLicense = readHeaderField(previousHeader ?? "", "License", filePath, syntaxOptions) || null;
+	const detectedLicense = readHeaderField(nextHeader, "License", filePath, syntaxOptions) || null;
+	return previousLicense === detectedLicense
+		? issues
+		: [...issues, { field: "license", previous: previousLicense, detected: detectedLicense }];
 }
