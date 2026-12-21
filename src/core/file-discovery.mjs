@@ -14,7 +14,7 @@
  */
 
 import { existsSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { join, posix, relative, resolve, sep } from "node:path";
 import { realpath, stat } from "node:fs/promises";
 import { getAllowedExtensions } from "../detectors/index.mjs";
 import { walkFiles } from "../utils/fs.mjs";
@@ -183,6 +183,115 @@ function buildExclusionMatcher(projectRoot, excludeFolders) {
 }
 
 /**
+ * Converts a file glob to a regular expression. `*` matches any run of characters inside one path
+ * segment, `?` one such character, `**` any run of characters including `/`, and `**` followed by
+ * `/` also matches no folder at all (`src/**\/x.mjs` matches `src/x.mjs`). Everything else is literal.
+ * @param {string} glob - Normalized glob (forward slashes).
+ * @returns {RegExp} Anchored expression.
+ */
+function globToRegExp(glob) {
+	let source = "";
+	for (let index = 0; index < glob.length; index += 1) {
+		const char = glob[index];
+		if (char === "*") {
+			if (glob[index + 1] === "*") {
+				const followedBySlash = glob[index + 2] === "/";
+				source += followedBySlash ? "(?:.*/)?" : ".*";
+				index += followedBySlash ? 2 : 1;
+			} else {
+				source += "[^/]*";
+			}
+		} else if (char === "?") {
+			source += "[^/]";
+		} else {
+			source += char.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+		}
+	}
+	return new RegExp(`^${source}$`);
+}
+
+/**
+ * Validates the `exclude` option and returns its file list.
+ * @param {unknown} exclude - The `exclude` option.
+ * @returns {string[]} File paths and globs to exclude.
+ * @throws {TypeError} When `exclude` is not an object, has a key other than `files`, or `exclude.files` is not an array of strings.
+ */
+export function resolveExcludeFiles(exclude) {
+	if (exclude === undefined || exclude === null) {
+		return [];
+	}
+
+	if (typeof exclude !== "object" || Array.isArray(exclude)) {
+		throw new TypeError(`Invalid exclude option: ${JSON.stringify(exclude)} (expected an object such as { files: [...] })`);
+	}
+
+	if (Object.keys(exclude).some((key) => key !== "files")) {
+		throw new TypeError(`Invalid exclude option: ${JSON.stringify(exclude)} (the only supported key is "files")`);
+	}
+
+	const files = /** @type {{ files?: unknown }} */ (exclude).files;
+	if (files === undefined) {
+		return [];
+	}
+
+	if (!Array.isArray(files) || files.some((entry) => typeof entry !== "string")) {
+		throw new TypeError(`Invalid exclude.files: ${JSON.stringify(files)} (expected an array of path or glob strings)`);
+	}
+
+	return files;
+}
+
+/**
+ * Builds a file exclusion matcher from `exclude.files` paths and globs. An entry without a `/` is
+ * a file name or name glob matched at any depth (the way a bare `excludeFolders` name is); an
+ * entry with a `/`, or starting with `./` or `/`, is a path or glob anchored to the discovery root,
+ * with `..` and `//` folded (an entry that climbs out of the root matches nothing). `*` and `?` stay inside one path segment; `**`
+ * crosses folders.
+ * @param {string} projectRoot - Project root path.
+ * @param {string[]} excludeFiles - File paths and globs.
+ * @returns {(filePath: string) => boolean} Exclusion predicate for an absolute file path.
+ */
+function buildFileExclusionMatcher(projectRoot, excludeFiles) {
+	const absoluteRoot = resolve(projectRoot);
+	/** @type {RegExp[]} */
+	const nameMatchers = [];
+	/** @type {RegExp[]} */
+	const pathMatchers = [];
+
+	for (const entry of excludeFiles) {
+		// Name or path is decided before the leading `./` or `/` is stripped: either one anchors the entry to the root.
+		const slashed = entry.replace(/\\/g, "/");
+		const anchored = slashed.startsWith("./") || slashed.startsWith("/") || slashed.includes("/");
+		const normalized = normalizeFolderPath(slashed);
+		if (normalized.length === 0) {
+			continue;
+		}
+
+		if (!anchored) {
+			nameMatchers.push(globToRegExp(normalized));
+			continue;
+		}
+
+		// Fold `..`, `.` and `//`; an entry that still climbs out of the root matches nothing.
+		const folded = posix.normalize(normalized);
+		if (folded === ".." || folded.startsWith("../")) {
+			continue;
+		}
+		pathMatchers.push(globToRegExp(folded));
+	}
+
+	if (nameMatchers.length === 0 && pathMatchers.length === 0) {
+		return () => false;
+	}
+
+	return (filePath) => {
+		const relPath = relative(absoluteRoot, filePath).split(sep).join("/");
+		const name = relPath.slice(relPath.lastIndexOf("/") + 1);
+		return nameMatchers.some((matcher) => matcher.test(name)) || pathMatchers.some((matcher) => matcher.test(relPath));
+	};
+}
+
+/**
  * Discovers source files for processing.
  * @param {{
  *  projectRoot: string,
@@ -193,8 +302,10 @@ function buildExclusionMatcher(projectRoot, excludeFolders) {
  *  forcedDetectors?: string[],
  *  includeFolders?: IncludeFolderEntry[],
  *  excludeFolders?: string[],
+ *  exclude?: { files?: string[] },
  *  gitignore?: boolean | string | string[]
- * }} options - File discovery options. `includeFolders`: a string entry is walked recursively;
+ * }} options - File discovery options. `exclude.files` drops matching files (see
+ *  {@link buildFileExclusionMatcher}). `includeFolders`: a string entry is walked recursively;
  *  `{ path, recursive: false }` includes only that folder's own files. Overlapping entries are
  *  collapsed, so each file is returned once however the folders nest or are spelled.
  *  `gitignore`: `false` disables ignore files; a path or array of paths (relative to the project
@@ -207,6 +318,7 @@ export async function discoverFiles(options) {
 	const includeFolders = resolveIncludeFolders(options.includeFolders);
 	const excludeFolders = Array.isArray(options.excludeFolders) ? options.excludeFolders : [];
 	const exclusionMatcher = buildExclusionMatcher(options.projectRoot, excludeFolders);
+	const fileExclusionMatcher = buildFileExclusionMatcher(options.projectRoot, resolveExcludeFiles(options.exclude));
 	const ignoreFilter = createIgnoreFilter({ root: options.projectRoot, gitignore: options.gitignore });
 	/**
 	 * Whether the walk skips a directory: it is a package-manager `vendor` folder, the consumer
@@ -321,7 +433,11 @@ export async function discoverFiles(options) {
 	// the walk only prunes directories.
 	const result = [];
 	for (const filePath of new Set(files)) {
-		if (!exclusionMatcher(filePath, filePath.split("/").at(-1) || "") && !(await ignoreFilter.isIgnored(filePath, false))) {
+		if (
+			!exclusionMatcher(filePath, filePath.split("/").at(-1) || "") &&
+			!fileExclusionMatcher(filePath) &&
+			!(await ignoreFilter.isIgnored(filePath, false))
+		) {
 			result.push(filePath);
 		}
 	}
