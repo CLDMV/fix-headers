@@ -69,6 +69,7 @@ import { assertTimeZone, toDatePayload } from "../utils/time.mjs";
  *  detectorSyntaxOverrides?: Record<string, { linePrefix?: string, lineSeparator?: string, blockStart?: string, blockLinePrefix?: string, blockEnd?: string }>,
  *  includeFolders?: Array<string | { path: string, recursive?: boolean }>,
  *  excludeFolders?: string[],
+ *  exclude?: { files?: string[] },
  *  includeExtensions?: string[],
  *  gitignore?: boolean | string | string[],
  *  projectName?: string,
@@ -362,6 +363,7 @@ export async function fixHeaders(options = {}) {
 		forcedDetectors,
 		includeFolders: effectiveOptions.includeFolders,
 		excludeFolders: effectiveOptions.excludeFolders,
+		exclude: effectiveOptions.exclude,
 		includeExtensions: effectiveOptions.includeExtensions,
 		gitignore: effectiveOptions.gitignore
 	};
