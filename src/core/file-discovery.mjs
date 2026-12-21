@@ -214,7 +214,7 @@ function globToRegExp(glob) {
  * Validates the `exclude` option and returns its file list.
  * @param {unknown} exclude - The `exclude` option.
  * @returns {string[]} File paths and globs to exclude.
- * @throws {TypeError} When `exclude` is not an object, or `exclude.files` is not an array of strings.
+ * @throws {TypeError} When `exclude` is not an object, has a key other than `files`, or `exclude.files` is not an array of strings.
  */
 export function resolveExcludeFiles(exclude) {
 	if (exclude === undefined || exclude === null) {
