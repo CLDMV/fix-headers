@@ -14,7 +14,7 @@
  */
 
 import { existsSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { join, posix, relative, resolve, sep } from "node:path";
 import { realpath, stat } from "node:fs/promises";
 import { getAllowedExtensions } from "../detectors/index.mjs";
 import { walkFiles } from "../utils/fs.mjs";
@@ -216,13 +216,17 @@ function globToRegExp(glob) {
  * @returns {string[]} File paths and globs to exclude.
  * @throws {TypeError} When `exclude` is not an object, or `exclude.files` is not an array of strings.
  */
-function resolveExcludeFiles(exclude) {
+export function resolveExcludeFiles(exclude) {
 	if (exclude === undefined || exclude === null) {
 		return [];
 	}
 
 	if (typeof exclude !== "object" || Array.isArray(exclude)) {
 		throw new TypeError(`Invalid exclude option: ${JSON.stringify(exclude)} (expected an object such as { files: [...] })`);
+	}
+
+	if (Object.keys(exclude).some((key) => key !== "files")) {
+		throw new TypeError(`Invalid exclude option: ${JSON.stringify(exclude)} (the only supported key is "files")`);
 	}
 
 	const files = /** @type {{ files?: unknown }} */ (exclude).files;
@@ -240,8 +244,8 @@ function resolveExcludeFiles(exclude) {
 /**
  * Builds a file exclusion matcher from `exclude.files` paths and globs. An entry without a `/` is
  * a file name or name glob matched at any depth (the way a bare `excludeFolders` name is); an
- * entry with a `/` is a path or glob relative to the discovery root, as `excludeFolders` paths
- * are, and a leading `./` or `/` is ignored. `*` and `?` stay inside one path segment; `**`
+ * entry with a `/`, or starting with `./` or `/`, is a path or glob anchored to the discovery root,
+ * with `..` and `//` folded (an entry that climbs out of the root matches nothing). `*` and `?` stay inside one path segment; `**`
  * crosses folders.
  * @param {string} projectRoot - Project root path.
  * @param {string[]} excludeFiles - File paths and globs.
@@ -255,12 +259,25 @@ function buildFileExclusionMatcher(projectRoot, excludeFiles) {
 	const pathMatchers = [];
 
 	for (const entry of excludeFiles) {
-		const normalized = normalizeFolderPath(entry);
+		// Name or path is decided before the leading `./` or `/` is stripped: either one anchors the entry to the root.
+		const slashed = entry.replace(/\\/g, "/");
+		const anchored = slashed.startsWith("./") || slashed.startsWith("/") || slashed.includes("/");
+		const normalized = normalizeFolderPath(slashed);
 		if (normalized.length === 0) {
 			continue;
 		}
 
-		(normalized.includes("/") ? pathMatchers : nameMatchers).push(globToRegExp(normalized));
+		if (!anchored) {
+			nameMatchers.push(globToRegExp(normalized));
+			continue;
+		}
+
+		// Fold `..`, `.` and `//`; an entry that still climbs out of the root matches nothing.
+		const folded = posix.normalize(normalized);
+		if (folded === ".." || folded.startsWith("../")) {
+			continue;
+		}
+		pathMatchers.push(globToRegExp(folded));
 	}
 
 	if (nameMatchers.length === 0 && pathMatchers.length === 0) {

@@ -17,7 +17,7 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 import { applyConfigOption } from "../config/load.mjs";
 import { DEFAULT_HEADER_MARGIN, DEFAULT_HEADER_SPACING, resolveLayoutCount } from "../constants.mjs";
-import { discoverFiles } from "./file-discovery.mjs";
+import { discoverFiles, resolveExcludeFiles } from "./file-discovery.mjs";
 import { getContentSkipReason, getHeaderSkipReason, resolveForcedDetectors } from "../detectors/index.mjs";
 import { declarationCopySkipReason, isDeclarationFile } from "../detectors/node.mjs";
 import { createDeclarationSourceResolver } from "./declaration-sources.mjs";
@@ -342,6 +342,7 @@ export async function fixHeaders(options = {}) {
 	});
 	resolveLayoutCount(effectiveOptions.spacing, "spacing", DEFAULT_HEADER_SPACING);
 	resolveLayoutCount(effectiveOptions.margin, "margin", DEFAULT_HEADER_MARGIN);
+	resolveExcludeFiles(effectiveOptions.exclude);
 	const check = effectiveOptions.check === true;
 	const dryRun = check || effectiveOptions.dryRun === true;
 	const fixCreatedDate = effectiveOptions.fixCreatedDate === true;
