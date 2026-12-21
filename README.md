@@ -134,6 +134,7 @@ Common CLI options:
 - `--input <path>` (repeatable) - process these files and folders instead of the whole project: the union of every value, each file once (`--input src/a.mjs --input src/b.mjs --input scripts`). A named file whose type cannot carry a header (see [Supported file types](#-supported-file-types)) is reported as `skipped: <file> (<reason>)` and left unchanged
 - `--include-folder <path>` (repeatable) - naming a folder inside a dependency folder (`--include-folder node_modules/pkg`) processes it, although discovery otherwise skips dependency folders (see [Which files are processed](#-which-files-are-processed))
 - `--include-folder-non-recursive <path>` (repeatable) - include only that folder's own files, not its subfolders
+- `--license <id|package>` / `--license-file <path>` / `--no-license` - set `license`, the `@License` line of the header (see [License](#-license))
 - `--exclude-folder <path>` (repeatable)
 - `--exclude-file <path-or-glob>` (repeatable) - skip single files, see `exclude.files` under [API](#-api)
 - `--include-extension <ext>` (repeatable)
@@ -176,6 +177,7 @@ Important options:
 - `forcedDetectors?: string[]` - force-only detector ids to turn on (currently only `"markdown"`). A forced detector is used for `input` and for discovery alike, even when `enabledDetectors` does not list it; `disabledDetectors` still turns it off. An id that is unknown or does not need forcing throws. See [Supported file types](#-supported-file-types)
 - `detectorSyntaxOverrides?: Record<string, { linePrefix?: string, lineSeparator?: string, blockStart?: string, blockLinePrefix?: string, blockEnd?: string }>` - override detector comment syntax tokens
 - `includeFolders?: Array<string | { path: string, recursive?: boolean }>` - project-relative folders to scan. A string entry is scanned recursively; `{ path, recursive: false }` includes only that folder's own files (for example `{ path: ".", recursive: false }` for the project-root files without the whole tree). Overlapping entries are collapsed, so every file is scanned once however the folders nest or are spelled (`"."` next to `"src"`, `"src"` next to `"src/core"`, `"./src"` next to `"src/"`)
+- `license?: boolean | { id?: string, file?: string }` - write a `@License: <id> (see <file>)` line right after `@Copyright`. `true` takes the id from package.json `license`; `{ id }` uses any valid SPDX expression, `UNLICENSED` or `SEE LICENSE IN <file>`; `file` is the license file the line points at (default: the first of `LICENSE`, `LICENSE.md`, `LICENSE.txt`, `COPYING`, `COPYING.md`). Omitted or `false` writes no line and keeps an existing one. An invalid id throws a `TypeError` before any file is touched. See [License](#-license)
 - `excludeFolders?: string[]` - folder names or relative paths to exclude, on top of what the ignore files exclude. Dependency folders are always excluded: `node_modules`, `bower_components`, `jspm_packages`, `.pnpm-store` and `.yarn` at any depth, and a `vendor` folder holding Composer's `autoload.php` or Go's `modules.txt` (see [Which files are processed](#-which-files-are-processed)); list a path inside one in `includeFolders` (or pass it as `input`) to process it anyway
 - `exclude?: { files?: string[] }` - `exclude.files` skips single files, on top of `excludeFolders` and the ignore files. Each entry is a file path or a glob relative to the project root (or to the folder being scanned, when `input` names a folder), written with forward slashes or backslashes. An entry that is a bare name has no `/` and no leading `./` or `/`, and is a file name or name glob matched at any depth (`skip.mjs`, `*.gen.mjs`); every other entry is matched from the root, including `./index.mjs` and `/index.mjs`, which match only the root's `index.mjs` (`src/skip.mjs`, `src/**/*.gen.mjs`). `..` and `//` in an entry are folded, and an entry that still points outside the root matches nothing. `*` and `?` stay inside one path segment, `**` crosses folders, and every other character is literal. A file you name explicitly with `input` / `--input` is still processed, the same as for `excludeFolders`. `exclude` must be an object whose only key is `files`, an array of strings; anything else throws, also when every `input` is a file. See [Which files are processed](#-which-files-are-processed)
 - `gitignore?: boolean | string | string[]` - which ignore files decide what discovery skips. Omitted (or `true`): every ignore file git honours (see [Which files are processed](#-which-files-are-processed)). `false`: no ignore files, every file is processed except those in dependency folders. A path or array of paths (relative to the project root): exactly those files, parsed with `.gitignore` syntax, without asking git.
@@ -371,6 +373,56 @@ With `companyName: "Example Co"` every file gets `Copyright (c) 2026-2026 Exampl
 
 With `sampleOutput`, `detectedValues.companyName` is the resolved holder (`null` when there is none) and `detectedValues.companyNameSource` says where it came from: `{ from: "manifest", driver, manifest, dir }`, `{ from: "option" }` (`companyName`) or `{ from: "none" }`. `result.metadata` carries the same two values for the scan root. The `@Author` suffix set by `company` (`Name <Company>`) is a separate option and does not affect the holder.
 
+## 📜 License
+
+The `license` option adds one line to every header, right after `@Copyright`: `@License: <id> (see <file>)`. It names the license and points back at the repository's license file.
+
+```js
+await fixHeaders({ license: true }); // the id from package.json "license"
+await fixHeaders({ license: { id: "Apache-2.0" } }); // any valid id, used as given
+await fixHeaders({ license: { id: "MIT", file: "docs/LICENSE.md" } }); // point at another file
+await fixHeaders({ license: { file: "docs/LICENSE.md" } }); // id from package.json, another file
+```
+
+On the command line: `--license <id>`, `--license package` (the same as `license: true`), `--license-file <path>` and `--no-license`. In a config file it is the `license` key, and `extends` merges it like the other options.
+
+**Valid ids** are what npm accepts for package.json `license`: an SPDX expression (`MIT`, `(MIT OR Apache-2.0)`, `GPL-3.0-only WITH Classpath-exception-2.0`, `LicenseRef-Internal`) or npm's two specials. An invalid id (`GPLv3`, `Copyright 2018`) stops the run before any file is touched, naming where the value came from: `license: package.json "license" is "GPLv3", which is not a valid SPDX license expression (did you mean "GPL-3.0-only"?)`. A suggestion is given only where the mapping is certain. A deprecated id such as `GPL-3.0` is accepted with a warning naming the current ids (`GPL-3.0-only` or `GPL-3.0-or-later`). A project with no license at all (`license: true` and no package.json `license`) is an error too.
+
+- `UNLICENSED` (npm's spelling `UNLICENCED` too) is written as `@License: UNLICENSED (all rights reserved)`, with no file (a `license.file` given with it is ignored, with a warning).
+- `SEE LICENSE IN <file>` (or `SEE LICENCE IN <file>`) is written as `@License: see <file>`.
+- Everything else is written as `@License: <id> (see <file>)`.
+
+**Monorepos.** `license: true` reads the `license` of the project root each file belongs to (the nearest manifest, as for `@Project`), and the license file is looked up in that root too, so `packages/x` with its own package.json and `LICENSE` gets its own id and file. An explicit `license.id` is used for every root, with the file still found per root. Every root's license is read before any file is written, so an invalid one stops the run with nothing changed; that holds for every root with a file of a supported type, even when its files end up skipped for their content. A subproject that is not an npm package (for example `py/pyproject.toml`) has no package.json `license`, so under `license: true` it needs `license.id`. `license.file` must be relative, stay inside the project root, and not contain a line break, `*/`, `-->` or `--!>` (they would close or end the header's comment; the same holds for the file named by `SEE LICENSE IN`, which is an error); `SEE LICENSE IN` a file outside it (or an absolute path) warns and writes no line for that root (an existing line is kept). On the command line, `--license` and `--license-file` are added to the `license` a config file sets, key by key, instead of replacing it; `--license package` clears the config's id (it then comes from package.json) and keeps its file.
+
+**The file** is `license.file` when set. Otherwise it is the first of `LICENSE`, `LICENSE.md`, `LICENSE.txt`, `COPYING` and `COPYING.md` that exists in the project root. With none of them, the line says `LICENSE` and the run warns that the file is missing (`licenseWarnings` in the result, `warning: ...` on the command line); a `license.file` that does not exist warns the same way. Warnings never change the exit code.
+
+**Reruns.** Changing the option rewrites the line in place on the next run, and an unchanged option changes nothing. `@License` is one of the fields fix-headers writes, so an exact repeat of the `@License` line is a duplicate and is dropped, while a later `@License` line with another value (a dual-license statement) is kept under the header's own, like an additional `@Copyright`; a wrapped continuation line of it is treated like the continuation of any other field: text that is moved below the header. With the option omitted or `false` no line is written, and an existing `@License` line is kept as it is, placed right after `@Copyright` like the line the option writes; only an exact repeat of it is dropped, and a line with another value is kept. With the option on, the first `@License` line of the header is the managed field and is overwritten with the written value; only the lines after it are kept as further licenses. The line is found the way the header's own fields are: after the file's comment prefix, so a text line such as `* @License: MIT` in an HTML or Markdown header, or a mention of the tag inside other text, is not a field. In a block comment whose lines carry no star prefix of their own, a `* @License: MIT` line is a field, as `* @Copyright:` is. With the option on, a later line holding only the bare id of the value being written (`@License: Apache-2.0` next to `@License: Apache-2.0 (see LICENSE)`) is a repeat and is dropped. The same goes for the id the line is made from when it is not a prefix of the line (`UNLICENSED`, `SEE LICENSE IN <file>`). A comment block directly below the header that holds nothing but `@License:` lines (an earlier version moved such lines out of the header as text) is taken into the header's own lines with the option on, keeping any value that differs; with the option off, or with any other text in the block, it stays where it is. A changed line counts as a header change like a new `@Copyright` year: the file is counted as updated, `--check` lists it without failing (only date drift sets the exit code), `--diff` and `--sample-output` show it (`license` in the per-field differences), and the header's `@Last modified time` is restamped while `@Last modified by` stays unless the file's content was edited.
+
+Before and after, with `license: true` and `"license": "Apache-2.0"` in package.json:
+
+```js
+/**
+ *
+ *	@Project: @scope/pkg
+ *	@Filename: src/main.mjs
+ *	...
+ *	@Copyright: Copyright (c) 2026-2026 ACME Inc. All rights reserved.
+ *
+ */
+```
+
+```js
+/**
+ *
+ *	@Project: @scope/pkg
+ *	@Filename: src/main.mjs
+ *	...
+ *	@Copyright: Copyright (c) 2026-2026 ACME Inc. All rights reserved.
+ *	@License: Apache-2.0 (see LICENSE)
+ *
+ */
+```
+
 ---
 
 ## 📅 Creation date
@@ -487,7 +539,7 @@ A modeline is `vi:`, `vim:` (or `vim600:` and the other version forms), `Vim:` o
 
 A file has one header. A comment is a file header when it holds a `@Project:` or a `@Filename:` field line (either is enough), and the file's header is its first comment, after what stays above it (see [What stays above the header](#what-stays-above-the-header)), when that comment is a file header. Every file header stacked directly after it (separated only by blank lines) is another copy of it and is merged into it, whatever its first line is and whatever project or file its fields name: its field lines are dropped, the regenerated fields replace them, and its other text is handled like the header's own, in order.
 
-The header block is only a header. A line in an existing header (or a copy of it) that is not one of the fields fix-headers writes (`@Project`, `@Filename`, `@Date`, `@Author`, `@Email`, `@Last modified by`, `@Last modified time`, `@Copyright`), a `-----` separator next to a field or an empty comment line is kept, never deleted. A repeated field tag (a second `@Project`, `@Date` or `@Author` line) is a duplicate of the field and is dropped, and so is a `-----` line next to it. A dash line among text is text, and so is a line that wraps a field's value: fix-headers never deletes text it did not write. With `strictHeaderBlock` (the default) those lines move to a comment block of their own directly below the regenerated header, written as they were (comment prefix included) and in their original order, in the file's comment style (`/** … */`, `<!-- … -->`, or `#` lines). Blank lines between two pieces of text are kept, unless a dropped field sat between them. The margin separates the header, that block and the rest of the file:
+The header block is only a header. A line in an existing header (or a copy of it) that is not one of the fields fix-headers writes (`@Project`, `@Filename`, `@Date`, `@Author`, `@Email`, `@Last modified by`, `@Last modified time`, `@Copyright`, `@License`), a `-----` separator next to a field or an empty comment line is kept, never deleted. A repeated field tag (a second `@Project`, `@Date` or `@Author` line) is a duplicate of the field and is dropped, and so is a `-----` line next to it. A dash line among text is text, and so is a line that wraps a field's value: fix-headers never deletes text it did not write. With `strictHeaderBlock` (the default) those lines move to a comment block of their own directly below the regenerated header, written as they were (comment prefix included) and in their original order, in the file's comment style (`/** … */`, `<!-- … -->`, or `#` lines). Blank lines between two pieces of text are kept, unless a dropped field sat between them. The margin separates the header, that block and the rest of the file:
 
 ```text
 /**
