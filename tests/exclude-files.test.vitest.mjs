@@ -178,6 +178,55 @@ describe("exclude.files", () => {
 		}
 	});
 
+	it("anchors ./name and /name to the root, while a bare name matches at any depth", async () => {
+		const workspace = await createExcludeWorkspace("exclude-files-anchored");
+		try {
+			await writeWorkspaceFile(join(workspace, "index.mjs"), "export const root = 1;\n");
+			await writeWorkspaceFile(join(workspace, "src", "index.mjs"), "export const nested = 1;\n");
+			for (const entry of ["./index.mjs", "/index.mjs"]) {
+				const files = await stamped(workspace, { exclude: { files: [entry] } });
+				expect(files).not.toContain("index.mjs");
+				expect(files).toContain("src/index.mjs");
+			}
+			const bare = await stamped(workspace, { exclude: { files: ["index.mjs"] } });
+			expect(bare).not.toContain("index.mjs");
+			expect(bare).not.toContain("src/index.mjs");
+		} finally {
+			await cleanupWorkspace(workspace);
+		}
+	});
+
+	it("folds .. and // in a path entry, and drops an entry that climbs out of the root", async () => {
+		const workspace = await createExcludeWorkspace("exclude-files-fold");
+		try {
+			expect(await stamped(workspace, { exclude: { files: ["src/../a.mjs"] } })).toEqual(ALL.filter((file) => file !== "a.mjs"));
+			expect(await stamped(workspace, { exclude: { files: ["src//skip.mjs"] } })).toEqual(ALL.filter((file) => file !== "src/skip.mjs"));
+			expect(await stamped(workspace, { exclude: { files: ["src/../../a.mjs", "../a.mjs"] } })).toEqual(ALL);
+		} finally {
+			await cleanupWorkspace(workspace);
+		}
+	});
+
+	it("throws on a misspelled key under exclude", async () => {
+		const workspace = await createExcludeWorkspace("exclude-files-key");
+		try {
+			await expect(stamped(workspace, { exclude: { file: ["a.mjs"] } })).rejects.toThrow(/Invalid exclude option/);
+			await expect(stamped(workspace, { exclude: { files: ["a.mjs"], folders: [] } })).rejects.toThrow(/Invalid exclude option/);
+		} finally {
+			await cleanupWorkspace(workspace);
+		}
+	});
+
+	it("validates exclude up front, also when every input is a file", async () => {
+		const workspace = await createExcludeWorkspace("exclude-files-upfront");
+		try {
+			await expect(stamped(workspace, { input: "a.mjs", exclude: "nope" })).rejects.toThrow(/Invalid exclude option/);
+			await expect(stamped(workspace, { input: ["a.mjs"], exclude: { files: "a.mjs" } })).rejects.toThrow(/Invalid exclude\.files/);
+		} finally {
+			await cleanupWorkspace(workspace);
+		}
+	});
+
 	it("ignores an entry that points outside the root", async () => {
 		const workspace = await createExcludeWorkspace("exclude-files-outside");
 		try {
@@ -215,6 +264,12 @@ describe("exclude.files and input", () => {
 });
 
 describe("--exclude-file", () => {
+	it("describes the input-folder base in the help text", async () => {
+		const lines = [];
+		await runCli(["--help"], { stdout: (message) => lines.push(message) });
+		expect(lines.join("\n")).toMatch(/relative to the project root, or to an --input folder \(repeatable\)/);
+	});
+
 	it("maps repeated flags to exclude.files, without duplicates", () => {
 		expect(parseCliArgs(["--exclude-file", "a.mjs"]).options.exclude).toEqual({ files: ["a.mjs"] });
 		expect(parseCliArgs(["--exclude-file", "a.mjs", "--exclude-file", "src/*.gen.mjs", "--exclude-file", "a.mjs"]).options.exclude).toEqual(
