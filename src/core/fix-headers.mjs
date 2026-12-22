@@ -14,14 +14,14 @@
  */
 
 import { readFile, stat, writeFile } from "node:fs/promises";
-import { relative, resolve } from "node:path";
+import { dirname, extname, relative, resolve } from "node:path";
 import { applyConfigOption } from "../config/load.mjs";
 import { DEFAULT_HEADER_MARGIN, DEFAULT_HEADER_SPACING, resolveLayoutCount } from "../constants.mjs";
 import { discoverFiles, resolveExcludeFiles } from "./file-discovery.mjs";
-import { getContentSkipReason, getHeaderSkipReason, resolveForcedDetectors } from "../detectors/index.mjs";
+import { getContentSkipReason, getEnabledDetectors, getHeaderSkipReason, resolveForcedDetectors } from "../detectors/index.mjs";
 import { declarationCopySkipReason, isDeclarationFile } from "../detectors/node.mjs";
 import { createDeclarationSourceResolver } from "./declaration-sources.mjs";
-import { resolveProjectMetadata } from "../detect/project.mjs";
+import { detectProjectFromMarkers, resolveProjectMetadata } from "../detect/project.mjs";
 import {
 	checkHeaderDates,
 	convertDatePayload,
@@ -30,6 +30,7 @@ import {
 	repairDateEpoch,
 	resolveCreatedDate
 } from "../header/dates.mjs";
+import { readHeaderLicense, resolveLicenseOption, validateLicenseOption } from "../header/license.mjs";
 import { buildHeader } from "../header/template.mjs";
 import { compareHeaderFields } from "../header/fields.mjs";
 import {
@@ -70,6 +71,7 @@ import { assertTimeZone, toDatePayload } from "../utils/time.mjs";
  *  includeFolders?: Array<string | { path: string, recursive?: boolean }>,
  *  excludeFolders?: string[],
  *  exclude?: { files?: string[] },
+ *  license?: boolean | { id?: string, file?: string },
  *  includeExtensions?: string[],
  *  gitignore?: boolean | string | string[],
  *  projectName?: string,
@@ -125,6 +127,9 @@ import { assertTimeZone, toDatePayload } from "../utils/time.mjs";
  * detector handles (for example one added through `includeExtensions`), Markdown unless
  * `forcedDetectors` includes `"markdown"`, and a `.php` file that does not open with `<?php`.
  *
+ * `licenseWarnings` is present (a list of messages) only when the `license` option raised any: no
+ * license file found, a missing `license.file`, or a deprecated SPDX id. It never changes the exit code.
+ *
  * `copyrightWarnings` lists, as `{ file, copyright }`, every additional `@Copyright` a header
  * keeps: a `@Copyright` line after the header's own (in the header or a stacked copy of it)
  * that names another holder. The same values are on the file's entry in `changes` as
@@ -153,6 +158,7 @@ import { assertTimeZone, toDatePayload } from "../utils/time.mjs";
  *  filesWithDateDrift?: number,
  *  dateAdvisories?: number,
  *  copyrightWarnings: Array<{file: string, copyright: string}>,
+ *  licenseWarnings?: string[],
  *  changes: Array<{file: string, changed: boolean, extraCopyrights?: string[], dateIssues?: import("../header/dates.mjs").DateCheckIssue[], sample?: { previousValue: string | null, newValue: string, diff: string, issues: HeaderFieldIssue[], detectedValues?: {
  *   projectName: string,
  *   projectNameSource: import("../detect/project.mjs").ProjectNameSource,
@@ -343,6 +349,26 @@ export async function fixHeaders(options = {}) {
 	resolveLayoutCount(effectiveOptions.spacing, "spacing", DEFAULT_HEADER_SPACING);
 	resolveLayoutCount(effectiveOptions.margin, "margin", DEFAULT_HEADER_MARGIN);
 	resolveExcludeFiles(effectiveOptions.exclude);
+	// The option's shape and an explicit id are validated before any file is read. Each project root resolves its own
+	// license (its package.json, its license file): with the id taken from package.json, every root is resolved in a pass
+	// before the first file is written (see below), so an invalid license in any root stops the run with nothing written.
+	// Without the option, an existing @License line is kept as it is.
+	const licenseOption = validateLicenseOption(effectiveOptions.license);
+	/** @type {Map<string, Promise<Awaited<ReturnType<typeof resolveLicenseOption>>>>} */
+	const licenseByRoot = new Map();
+	/** @type {string[]} */
+	const licenseWarnings = [];
+	/**
+	 * Resolves the license of one project root, once.
+	 * @param {string} projectRoot - Project root.
+	 * @returns {Promise<Awaited<ReturnType<typeof resolveLicenseOption>>>} The resolved license.
+	 */
+	const licenseFor = (projectRoot) => {
+		if (!licenseByRoot.has(projectRoot)) {
+			licenseByRoot.set(projectRoot, resolveLicenseOption(licenseOption, projectRoot, relative(scanRoot, projectRoot).replace(/\\/g, "/")));
+		}
+		return /** @type {Promise<Awaited<ReturnType<typeof resolveLicenseOption>>>} */ (licenseByRoot.get(projectRoot));
+	};
 	const check = effectiveOptions.check === true;
 	const dryRun = check || effectiveOptions.dryRun === true;
 	const fixCreatedDate = effectiveOptions.fixCreatedDate === true;
@@ -397,6 +423,42 @@ export async function fixHeaders(options = {}) {
 		files = Array.from(collected);
 	} else {
 		files = await discoverFiles({ ...discoveryOptions, projectRoot: scanRoot });
+	}
+
+	// With the id taken from each project's package.json, every root a file belongs to is resolved before anything is
+	// written, so an invalid or missing license in any root fails the run first. The pass keeps no file content.
+	if (licenseOption !== null && licenseOption.id === undefined) {
+		/** @type {Map<string, Promise<string>>} */
+		const rootByFolder = new Map();
+		for (const filePath of files) {
+			const skipsHeader =
+				getHeaderSkipReason(filePath, {
+					enabledDetectors: effectiveOptions.enabledDetectors,
+					disabledDetectors: effectiveOptions.disabledDetectors,
+					forcedDetectors
+				}) !== null;
+			if (skipsHeader) {
+				continue;
+			}
+			// Only the root is needed, so this is the root part of resolveProjectMetadata (no git or signing-key lookups),
+			// found once per folder and file extension.
+			const folder = dirname(filePath);
+			const extension = extname(filePath).toLowerCase();
+			const cacheKey = `${folder}\0${extension}`;
+			if (!rootByFolder.has(cacheKey)) {
+				rootByFolder.set(
+					cacheKey,
+					effectiveOptions.projectRoot
+						? Promise.resolve(effectiveOptions.projectRoot)
+						: detectProjectFromMarkers(folder, {
+								detectors: getEnabledDetectors(effectiveOptions),
+								preferredExtension: extension,
+								scanRoot
+							}).then((detected) => detected.rootDir)
+				);
+			}
+			await licenseFor(await rootByFolder.get(cacheKey));
+		}
 	}
 
 	const currentYear = new Date().getFullYear();
@@ -534,6 +596,18 @@ export async function fixHeaders(options = {}) {
 			: /** @type {{edited: boolean, state: string}} */ (gitContentEdit);
 		const lastModifiedByRun = shouldForceLastModifiedAuthorUpdate || contentEdit.edited;
 
+		let licenseResolved = null;
+		if (licenseOption !== null) {
+			licenseResolved = await licenseFor(fileMetadata.projectRoot);
+			for (const warning of licenseResolved.warnings) {
+				const rootLabel = relative(scanRoot, fileMetadata.projectRoot).replace(/\\/g, "/");
+				const text = rootLabel === "" ? warning : warning.replace(/^license: /, `license (${rootLabel}): `);
+				if (!licenseWarnings.includes(text)) {
+					licenseWarnings.push(text);
+				}
+			}
+		}
+
 		/**
 		 * Renders this file's header with the given @Last modified time.
 		 * @param {{date: string, timestamp: number}} lastModifiedAt - Last-modified payload.
@@ -560,11 +634,15 @@ export async function fixHeaders(options = {}) {
 				lastModifiedAt,
 				copyrightStartYear,
 				companyName: fileMetadata.companyName,
+				license: licenseResolved?.value ?? readHeaderLicense(basisHeaderText, filePath, syntaxOptions),
 				currentYear
 			});
 
 		const comparisonHeader = renderHeader(comparisonLastModifiedAt);
-		const comparisonReplacement = replaceOrInsertHeader(original, comparisonHeader, filePath, syntaxOptions);
+		const comparisonReplacement = replaceOrInsertHeader(original, comparisonHeader, filePath, {
+			...syntaxOptions,
+			licenseWritten: licenseResolved?.value != null ? licenseResolved.id : undefined
+		});
 		// A content edit made since the file's last commit, under a stamp older than that commit,
 		// has not been stamped yet: restamp it even when the editor is already the one recorded.
 		// Once stamped, the stamp is newer than the last commit, so re-running is a no-op.
@@ -581,7 +659,12 @@ export async function fixHeaders(options = {}) {
 
 		const header = restamp ? renderHeader(finalLastModifiedAt) : comparisonHeader;
 
-		const replacement = needsUpdate ? replaceOrInsertHeader(original, header, filePath, syntaxOptions) : comparisonReplacement;
+		const replacement = needsUpdate
+			? replaceOrInsertHeader(original, header, filePath, {
+					...syntaxOptions,
+					licenseWritten: licenseResolved?.value != null ? licenseResolved.id : undefined
+				})
+			: comparisonReplacement;
 		/** @type {FixHeadersResult["changes"][number]} */
 		const changeEntry = {
 			file: relativePath,
@@ -613,7 +696,7 @@ export async function fixHeaders(options = {}) {
 					toFile: `b/${diffPath}`,
 					lineOffset: headerLineOffset
 				}),
-				issues: compareHeaderFields(previousValue, writtenHeader),
+				issues: compareHeaderFields(previousValue, writtenHeader, filePath, syntaxOptions),
 				detectedValues: {
 					projectName: fileMetadata.projectName,
 					projectNameSource: fileMetadata.projectNameSource,
@@ -663,6 +746,7 @@ export async function fixHeaders(options = {}) {
 		check,
 		...(check ? { filesWithDateDrift, dateAdvisories } : {}),
 		copyrightWarnings,
+		...(licenseWarnings.length > 0 ? { licenseWarnings } : {}),
 		changes,
 		skipped
 	};

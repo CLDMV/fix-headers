@@ -24,7 +24,7 @@ import fixHeaders from "./index.mjs";
  * @module fix-headers/cli
  */
 
-const HELP_TEXT = `fix-headers CLI\n\nUsage:\n  fix-headers [options]\n\nOptions:\n  -h, --help                         Show help\n      --dry-run                      Compute changes without writing files\n      --check                        Validate header dates without writing; exit 1 on date drift\n      --fix-created-date             Move an existing @Date back to the oldest of git first commit / file creation\n      --strict-created-date          With --check, fail when @Date is later than git first commit / file creation\n      --rewrite-declaration-copies [true|false]  Restamp .d.ts/.d.mts/.d.cts files carrying tsc's copy of their source's header, keeping its dates (default: true)\n      --no-rewrite-declaration-copies  Skip those declarations and leave tsc's copied header as it is\n      --tsconfig <path>              tsconfig the declarations were built with, to find a headerless declaration's source (default: .configs/tsconfig.json, then tsconfig.json)\n      --strict-header-block [true|false]  Move non-field text found in a header to its own block below it (default: true)\n      --no-strict-header-block       Keep non-field text found in a header inside it, after the fields\n      --normalize-date-format        Write every header date in the ISO 8601 T-form (git %aI)\n      --timezone <name>              Write new dates in an IANA time zone (e.g. America/Los_Angeles, UTC); the instant never changes\n      --convert-timezone             With --timezone, also rewrite existing @Date/@Last modified time values into that zone\n      --json                         Print JSON output\n      --verbose                      Print updated file paths in summary mode; with --sample-output or --diff, also print each file's field differences\n      --sample-output                Show previous/new header sample for changed files\n      --diff                         Print a unified diff of each changed file's header (implies sample output)\n      --force-author-update          Replace an existing @Author/@Email with the detected/current values\n      --force-last-modified-author-update  Write the detected identity as @Last modified by on every file, edited or not\n      --use-gpg-signer-author        Use signed-commit UID (%GS) for detected @Author\n      --cwd <path>                   Working directory for project detection\n      --input <path>                 File or folder to process instead of the whole project (repeatable)\n      --include-folder <path>        Include folder (repeatable)\n      --include-folder-non-recursive <path>  Include only a folder's own files, not its subfolders (repeatable)\n      --exclude-folder <path>        Exclude folder name/path (repeatable)\n      --exclude-file <path-or-glob>  Exclude a file by path or glob, relative to the project root, or to an --input folder (repeatable)\n      --include-extension <ext>      Include extension (repeatable)\n      --enable-detector <id>         Enable only specific detector (repeatable)\n      --disable-detector <id>        Disable detector by id (repeatable)\n      --force-detector <id>          Use a force-only detector, e.g. markdown (HTML-comment headers in .md files) (repeatable)\n      --project-name <name>          Override project name\n      --language <id>                Override language id\n      --project-root <path>          Override project root\n      --marker <name|null>           Override marker filename\n      --author-name <name>           Override author name\n      --author-email <email>         Override author email\n      --company <name>               Append company suffix to @Author (Name <Company>)\n      --company-name <name>          @Copyright holder (default: the project manifest's author; omitted when none)\n      --copyright-start-year <year>  Set the copyright start year (default: each file's @Date year)\n      --spacing <n>                  Empty comment lines just inside the header's opening and closing (default: 1)\n      --margin <n>                   Blank lines between the header and the file's next content (default: 2)\n      --config <path>                Load JSON options file; its 'extends' can pull in shared configs (URL, package or path)\n\nExamples:\n  fix-headers --dry-run --include-folder src\n  fix-headers --dry-run --diff --verbose\n  fix-headers --check --verbose\n  fix-headers --timezone America/Los_Angeles --convert-timezone\n  fix-headers --project-name @scope/pkg --company-name "Catalyzed Motivation Inc."\n`;
+const HELP_TEXT = `fix-headers CLI\n\nUsage:\n  fix-headers [options]\n\nOptions:\n  -h, --help                         Show help\n      --dry-run                      Compute changes without writing files\n      --check                        Validate header dates without writing; exit 1 on date drift\n      --fix-created-date             Move an existing @Date back to the oldest of git first commit / file creation\n      --strict-created-date          With --check, fail when @Date is later than git first commit / file creation\n      --rewrite-declaration-copies [true|false]  Restamp .d.ts/.d.mts/.d.cts files carrying tsc's copy of their source's header, keeping its dates (default: true)\n      --no-rewrite-declaration-copies  Skip those declarations and leave tsc's copied header as it is\n      --tsconfig <path>              tsconfig the declarations were built with, to find a headerless declaration's source (default: .configs/tsconfig.json, then tsconfig.json)\n      --strict-header-block [true|false]  Move non-field text found in a header to its own block below it (default: true)\n      --no-strict-header-block       Keep non-field text found in a header inside it, after the fields\n      --normalize-date-format        Write every header date in the ISO 8601 T-form (git %aI)\n      --timezone <name>              Write new dates in an IANA time zone (e.g. America/Los_Angeles, UTC); the instant never changes\n      --convert-timezone             With --timezone, also rewrite existing @Date/@Last modified time values into that zone\n      --json                         Print JSON output\n      --verbose                      Print updated file paths in summary mode; with --sample-output or --diff, also print each file's field differences\n      --sample-output                Show previous/new header sample for changed files\n      --diff                         Print a unified diff of each changed file's header (implies sample output)\n      --force-author-update          Replace an existing @Author/@Email with the detected/current values\n      --force-last-modified-author-update  Write the detected identity as @Last modified by on every file, edited or not\n      --use-gpg-signer-author        Use signed-commit UID (%GS) for detected @Author\n      --cwd <path>                   Working directory for project detection\n      --input <path>                 File or folder to process instead of the whole project (repeatable)\n      --include-folder <path>        Include folder (repeatable)\n      --include-folder-non-recursive <path>  Include only a folder's own files, not its subfolders (repeatable)\n      --exclude-folder <path>        Exclude folder name/path (repeatable)\n      --exclude-file <path-or-glob>  Exclude a file by path or glob, relative to the project root, or to an --input folder (repeatable)\n      --include-extension <ext>      Include extension (repeatable)\n      --enable-detector <id>         Enable only specific detector (repeatable)\n      --disable-detector <id>        Disable detector by id (repeatable)\n      --force-detector <id>          Use a force-only detector, e.g. markdown (HTML-comment headers in .md files) (repeatable)\n      --project-name <name>          Override project name\n      --language <id>                Override language id\n      --project-root <path>          Override project root\n      --marker <name|null>           Override marker filename\n      --author-name <name>           Override author name\n      --author-email <email>         Override author email\n      --company <name>               Append company suffix to @Author (Name <Company>)\n      --company-name <name>          @Copyright holder (default: the project manifest's author; omitted when none)\n      --copyright-start-year <year>  Set the copyright start year (default: each file's @Date year)\n      --spacing <n>                  Empty comment lines just inside the header's opening and closing (default: 1)\n      --margin <n>                   Blank lines between the header and the file's next content (default: 2)\n      --license <id|package>         Write @License: <id> (see <file>) in each header; "package" takes the id from package.json "license"\n      --license-file <path>          License file the @License line points at (default: the first of LICENSE, LICENSE.md, LICENSE.txt, COPYING, COPYING.md)\n      --no-license                   Write no @License line (an existing one is kept)\n      --config <path>                Load JSON options file; its 'extends' can pull in shared configs (URL, package or path)\n\nExamples:\n  fix-headers --dry-run --include-folder src\n  fix-headers --dry-run --diff --verbose\n  fix-headers --check --verbose\n  fix-headers --timezone America/Los_Angeles --convert-timezone\n  fix-headers --project-name @scope/pkg --company-name "Catalyzed Motivation Inc."\n`;
 
 /**
  * Converts CLI flag token to camelCase key.
@@ -75,6 +75,12 @@ export function parseCliArgs(argv) {
 		tsconfig: "tsconfig",
 		config: "config"
 	};
+
+	/** @type {string | null} */
+	let licenseId = null;
+	/** @type {string | null} */
+	let licenseFile = null;
+	let noLicense = false;
 
 	for (let index = 0; index < argv.length; index += 1) {
 		const arg = argv[index];
@@ -156,6 +162,10 @@ export function parseCliArgs(argv) {
 			options.forceLastModifiedAuthorUpdate = true;
 			continue;
 		}
+		if (arg === "--no-license") {
+			noLicense = true;
+			continue;
+		}
 		if (arg === "--use-gpg-signer-author") {
 			options.useGpgSignerAuthor = true;
 			continue;
@@ -173,6 +183,20 @@ export function parseCliArgs(argv) {
 			index += 1;
 			const list = Array.isArray(options.includeFolders) ? options.includeFolders : [];
 			options.includeFolders = [...list, { path: value, recursive: false }];
+			continue;
+		}
+
+		if (flag === "license" || flag === "license-file") {
+			const value = argv[index + 1];
+			if (!value || value.startsWith("--")) {
+				throw new Error(`Missing value for --${flag}`);
+			}
+			index += 1;
+			if (flag === "license") {
+				licenseId = value;
+			} else {
+				licenseFile = value;
+			}
 			continue;
 		}
 
@@ -226,6 +250,19 @@ export function parseCliArgs(argv) {
 		}
 		index += 1;
 		options[camelKey] = value;
+	}
+
+	if (noLicense && (licenseId !== null || licenseFile !== null)) {
+		throw new Error("--no-license cannot be combined with --license or --license-file");
+	}
+	if (noLicense) {
+		options.license = false;
+	} else if (licenseId !== null || licenseFile !== null) {
+		// `--license package` takes the id from package.json, like `license: true`: with a file it is `{ id: undefined, file }`,
+		// so a config's id is cleared and its other settings are kept.
+		const own = licenseId === null ? {} : licenseId === "package" ? { id: undefined } : { id: licenseId };
+		options.license =
+			licenseFile === null && licenseId === "package" ? true : { ...own, ...(licenseFile === null ? {} : { file: licenseFile }) };
 	}
 
 	return {
@@ -374,6 +411,18 @@ function printCopyrightWarnings(stdout, report) {
 }
 
 /**
+ * Prints each warning the `license` option raised. Warnings never change the exit code.
+ * @param {(message: string) => void} stdout - Standard output writer.
+ * @param {{licenseWarnings?: string[]}} report - Runner result object.
+ * @returns {void}
+ */
+function printLicenseWarnings(stdout, report) {
+	for (const warning of Array.isArray(report.licenseWarnings) ? report.licenseWarnings : []) {
+		stdout(`warning: ${warning}`);
+	}
+}
+
+/**
  * Prints each file that was skipped because its format cannot carry the header comment.
  * @param {(message: string) => void} stdout - Standard output writer.
  * @param {{skipped?: Array<{file?: string, reason?: string}>}} report - Runner result object.
@@ -473,12 +522,13 @@ export async function runCli(argv, deps = {}) {
 			);
 			printDateIssues(stdout, checkReport, finalOptions.verbose === true);
 			printCopyrightWarnings(stdout, result);
+			printLicenseWarnings(stdout, result);
 			return exitCode;
 		}
 
 		if (result && typeof result === "object") {
 			const report =
-				/** @type {{filesScanned?: number, filesUpdated?: number, filesSkipped?: number, skipped?: Array<{file?: string, reason?: string}>, copyrightWarnings?: Array<{file?: string, copyright?: string}>, dryRun?: boolean}} */ (
+				/** @type {{filesScanned?: number, filesUpdated?: number, filesSkipped?: number, skipped?: Array<{file?: string, reason?: string}>, copyrightWarnings?: Array<{file?: string, copyright?: string}>, licenseWarnings?: string[], dryRun?: boolean}} */ (
 					result
 				);
 			const skippedCount = Number(report.filesSkipped) > 0 ? `, skipped=${report.filesSkipped}` : "";
@@ -491,6 +541,7 @@ export async function runCli(argv, deps = {}) {
 			);
 			printSkipped(stdout, report);
 			printCopyrightWarnings(stdout, report);
+			printLicenseWarnings(stdout, report);
 			printDetails(stdout, result, finalOptions, parsed.diff);
 		} else {
 			printDetails(stdout, result, finalOptions, parsed.diff);

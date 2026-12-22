@@ -237,6 +237,13 @@ export async function applyConfigOption(options, key) {
 	if (typeof options.company === "string" && isPlainObject(loaded.company)) {
 		merged.company = { ...loaded.company, name: options.company };
 	}
+	// Settings passed directly for `license` (CLI `--license`, `--license-file`) are added to the config's, key by key.
+	// `license: true` (CLI `--license package`) takes the id from package.json: it clears the config's id, keeps its file.
+	if (isPlainObject(options.license) && isPlainObject(loaded.license)) {
+		merged.license = { ...loaded.license, ...options.license };
+	} else if (options.license === true && isPlainObject(loaded.license)) {
+		merged.license = { ...loaded.license, id: undefined };
+	}
 	delete merged[key];
 	return /** @type {T} */ (merged);
 }
