@@ -14,18 +14,17 @@ Headers stay correct without hand-editing: `@Date` follows the file's real creat
 
 ## ✨ What's New
 
-### Latest: v2.9.0 (December 2026)
+### Latest: v2.9.1 (December 2026)
 
-- **A license line in the header** — the new `license` option writes `@License: <id> (see <file>)` right after `@Copyright`, with the id from package.json (`license: true`) or given as `license.id` (`--license` on the CLI). Ids are checked as SPDX expressions before any file is written, and each package in a monorepo gets its own id and file. It is off by default ([#263](https://github.com/CLDMV/fix-headers/pull/263)).
-- **Existing `@License` lines stay in the header** — a hand-written one is kept after `@Copyright` instead of being moved out as text, with the option on or off.
-- [View full v2.9.0 Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.9.0.md)
+- **Dev tooling only** — `@cldmv/configs` 1.9.0, and this repository's own headers carry the `@License` line ([#267](https://github.com/CLDMV/fix-headers/pull/267)). No runtime code changed.
+- [View full v2.9.1 Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.9.1.md)
 
 ### Recent Releases
 
+- **v2.9.0** (December 2026) — the `license` option writes `@License: <id> (see <file>)` after `@Copyright`, and hand-written `@License` lines stay in the header ([Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.9.0.md))
 - **v2.8.0** (December 2026) — `exclude.files` (`--exclude-file`) skips single files by path or glob ([Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.8.0.md))
 - **v2.7.1** (December 2026) — an unclosed header gets one close instead of a second opener, and a `/*!` opener is replaced in place ([Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.7.1.md))
 - **v2.7.0** (December 2026) — the repo `company` applies only to signing-key names; `company` takes `{ name, source, signers }` and a personal setting ([Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.7.0.md))
-- **v2.6.5** (December 2026) — dev tooling only: `@cldmv/vitest-runner` 2.2.0, `@cldmv/configs` 1.7.1 ([Changelog](https://github.com/CLDMV/fix-headers/blob/master/docs/changelog/v2/v2.6.5.md))
 
 📚 For complete release notes, see the [docs/changelog/](https://github.com/CLDMV/fix-headers/tree/master/docs/changelog/) folder.
 

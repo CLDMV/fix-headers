@@ -1,4 +1,20 @@
 /**
+ *
+ *	@Project: @cldmv/fix-headers
+ *	@Filename: tests/lockfiles.test.vitest.mjs
+ *	@Date: 2026-12-09T04:34:00+00:00 (1796790840)
+ *	@Author: Nate Corcoran <CLDMV>
+ *	@Email: <Shinrai@users.noreply.github.com>
+ *	-----
+ *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
+ *	@Last modified time: 2026-12-22T06:27:28-08:00 (1797949648)
+ *	-----
+ *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
+ *	@License: Apache-2.0 (see LICENSE)
+ *
+ */
+
+/**
  * @fileoverview Package-manager lockfiles are generated, so a repo-wide run leaves them alone (#232).
  */
 
