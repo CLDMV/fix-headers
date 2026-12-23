@@ -7,9 +7,10 @@
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-11-27T12:16:43-08:00 (1795810603)
+ *	@Last modified time: 2026-12-22T06:27:02-08:00 (1797949622)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
+ *	@License: Apache-2.0 (see LICENSE)
  *
  */
 
